@@ -498,7 +498,9 @@ arrays (decimal strings, or null for hours without samples). The ranges are `30d
 Each point has `timestamp` (10-minute UTC interval start in milliseconds), decimal-string
 `uploadBytes`/`downloadBytes`, and `recorded` (false when none of the selected
 subscriptions had a sample in that interval). The current interval is incomplete.
-The graph refreshes every 30 seconds while visible; an expandable table gives exact values.
+The graph connects recorded samples across missing intervals without treating them as zero;
+an expandable table identifies missing samples and gives exact values. Recorded intervals
+without traffic are zero. The graph refreshes every 30 seconds while visible.
 The gateway still polls counters every five seconds for live statistics. Traffic
 is attributed to the 10-minute interval in which the increase was sampled.
 After downtime, an increase is assigned to the interval of the next successful sample;

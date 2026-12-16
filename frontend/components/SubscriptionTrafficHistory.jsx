@@ -105,7 +105,7 @@ function TrafficPlot({ history, lines, name }) {
       ],
       series: [
         { label: 'Time (UTC)', value: (_plot, value) => value == null ? '—' : `${timeFormat.format(value * 1000)} UTC` },
-        ...lines.map(line => ({ label: line.label, stroke: line.color, width: 2, dash: line.dash,
+        ...lines.map(line => ({ label: line.label, stroke: line.color, width: 2, dash: line.dash, spanGaps: true,
           show: !line.group || !hiddenRef.current.has(line.group.key),
           points: { show: false, filter: isolatedSamples, fill: line.color, size: 6 },
           value: (_plot, value) => value == null ? '—' : formatBytes(value) })),
@@ -222,7 +222,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
         </select>
       </>}
     </div>
-    <p class="small text-body-secondary">Authenticated V2Ray usage in 10-minute intervals (UTC), not gateway throughput. The current interval is incomplete. Older hourly totals remain at their original timestamps. Gaps mean no samples were recorded; isolated samples appear as dots. The graph refreshes every 30 seconds.
+    <p class="small text-body-secondary">Authenticated V2Ray usage in 10-minute intervals (UTC), not gateway throughput. The current interval is incomplete. Older hourly totals remain at their original timestamps. Lines connect recorded samples across gaps; missing values remain unknown. Recorded intervals with no traffic are zero. The graph refreshes every 30 seconds.
       {!connectionId && ' Each subscription has solid upload and dashed download lines. Click a legend entry to hide or show it.'}</p>
     {loading && <p role="status">Loading traffic history...</p>}
     {error && <div class="alert alert-danger" role="alert">{error} <button class="btn btn-sm btn-outline-danger" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
