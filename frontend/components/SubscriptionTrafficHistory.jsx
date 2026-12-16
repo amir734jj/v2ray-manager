@@ -6,6 +6,7 @@ import { api, errorMessage } from '../api.js';
 
 const ranges = [['30d', 'Last 30 days'], ['7d', 'Last 7 days'], ['24h', 'Last 24 hours'], ['6h', 'Last 6 hours']];
 const tickFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+const tickFont = '12px system-ui';
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
 });
@@ -14,6 +15,26 @@ const pointTime = point => `${timeFormat.format(point.timestamp)} UTC`;
 const metrics = [['both', 'Upload and download'], ['upload', 'Upload'], ['download', 'Download']];
 const palette = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5', '#79dfc1', '#c5b3e6'];
 const downloadDash = [6, 4];
+
+function timeTickValues(plot, values) {
+  const context = plot.ctx;
+  const pixelRatio = uPlot.pxRatio;
+  let previousRight = -Infinity;
+  context.save();
+  context.font = `${12 * pixelRatio}px system-ui`;
+  const labels = values.map(value => {
+    const label = tickFormat.format(value * 1000);
+    const position = plot.valToPos(value, 'x', true);
+    const halfWidth = context.measureText(label).width / 2;
+    const left = position - halfWidth;
+    const right = position + halfWidth;
+    if (left < 0 || right > context.canvas.width || left < previousRight + 8 * pixelRatio) return null;
+    previousRight = right;
+    return label;
+  });
+  context.restore();
+  return labels;
+}
 
 function linesFor(history, metric) {
   if (!history.subscriptions) return [
@@ -77,8 +98,8 @@ function TrafficPlot({ history, lines, name }) {
       tzDate: timestamp => new Date(timestamp * 1000),
       scales: { x: { time: true, min: history.start / 1000, max: history.end / 1000 }, y: { range: [0, 1] } },
       axes: [
-        { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
-          values: (_plot, values) => values.map(value => tickFormat.format(value * 1000)) },
+        { stroke: color, font: tickFont, space: 120, grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
+          values: timeTickValues },
         { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 85,
           values: (_plot, values) => values.map(formatBytes) },
       ],
