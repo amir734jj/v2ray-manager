@@ -486,8 +486,8 @@ traffic totals and previous activity remain visible when no tunnels are open:
   to preserve 64-bit precision.
 
 The administrator-only **Status** page defaults to **All subscriptions**, which
-draws a thick total line plus one line per subscription; a **Traffic** selector
-chooses upload, download, or both added together, and clicking a legend entry hides a line.
+draws a separate line for each subscription; a **Traffic** selector chooses
+upload, download, or both added together, and clicking a legend entry hides a line.
 The selector also supports individual subscriptions, and each **Subscriptions**
 card offers **Show hourly traffic graph**. Both
 `GET /api/connections/traffic-history?range=30d` (combined) and

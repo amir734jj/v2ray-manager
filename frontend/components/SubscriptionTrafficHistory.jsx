@@ -26,14 +26,10 @@ function linesFor(history, metric) {
     { label: 'Upload', color: '#6ea8fe', values: history.points.map(point => point.recorded ? point.uploadBytes : null) },
     { label: 'Download', color: '#75b798', values: history.points.map(point => point.recorded ? point.downloadBytes : null) },
   ];
-  return [
-    { label: 'All subscriptions', width: 3,
-      values: history.points.map(point => point.recorded ? selectBytes(metric, point.uploadBytes, point.downloadBytes) : null) },
-    ...history.subscriptions.map((subscription, index) => ({
-      label: subscription.name ?? subscription.id, color: palette[index % palette.length],
-      values: subscription.uploadBytes.map((upload, hour) => selectBytes(metric, upload, subscription.downloadBytes[hour])),
-    })),
-  ];
+  return history.subscriptions.map((subscription, index) => ({
+    label: subscription.name ?? subscription.id, color: palette[index % palette.length],
+    values: subscription.uploadBytes.map((upload, hour) => selectBytes(metric, upload, subscription.downloadBytes[hour])),
+  }));
 }
 
 function TrafficPlot({ history, lines, name }) {
@@ -148,7 +144,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
       </>}
     </div>
     <p class="small text-body-secondary">Hourly authenticated V2Ray usage (UTC), not gateway throughput. Upload is client to proxy; download is proxy to client. The current hour is incomplete. Gaps mean no samples were recorded. The graph refreshes every 30 seconds.
-      {!connectionId && ' The thick line is the total across all subscriptions; click a legend entry to hide or show a line.'}</p>
+      {!connectionId && ' Each line represents one subscription; click a legend entry to hide or show it.'}</p>
     {loading && <p role="status">Loading traffic history...</p>}
     {error && <div class="alert alert-danger" role="alert">{error} <button class="btn btn-sm btn-outline-danger" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
     {history?.coreStats?.status === 'error' && <div class="alert alert-warning" role="status">{history.coreStats.error}</div>}
