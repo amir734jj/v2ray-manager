@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { DataTypes, Op, QueryTypes, Sequelize } from 'sequelize';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createTrafficUsage } from './traffic-usage.js';
+import { createTrafficUsageWriter } from './traffic-usage-writer.js';
 import { createSubscriptionActivity } from './subscription-activity.js';
 import { createDestinations } from './destinations.js';
 
@@ -126,7 +126,7 @@ class ResourceHistory {
   }
 
   close() {
-    return this.database.close();
+    return this.trafficUsage.close().finally(() => this.database.close());
   }
 }
 
@@ -137,6 +137,7 @@ export async function createResourceHistory(path) {
     logging: false,
     retry: { match: [/SQLITE_BUSY/], max: 5 },
   });
+  let trafficUsage;
   try {
     const [journal] = await database.query('PRAGMA journal_mode=WAL', { type: QueryTypes.SELECT });
     if (journal.journal_mode !== 'wal') throw new Error('The metrics database could not enable SQLite WAL mode');
@@ -145,14 +146,18 @@ export async function createResourceHistory(path) {
       sample: { type: DataTypes.JSON, allowNull: false },
     }, { tableName: 'gateway_resource_samples', timestamps: false });
     await Sample.sync();
-    const trafficUsage = await createTrafficUsage(database);
+    trafficUsage = await createTrafficUsageWriter(path);
     const subscriptionActivity = await createSubscriptionActivity(database);
     const destinations = await createDestinations(database);
     const history = new ResourceHistory(database, Sample, trafficUsage, subscriptionActivity, destinations);
     await history.pruneExpired();
     return history;
   } catch (error) {
-    await database.close();
+    try {
+      await trafficUsage?.close();
+    } finally {
+      await database.close();
+    }
     throw error;
   }
 }

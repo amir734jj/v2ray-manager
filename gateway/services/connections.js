@@ -6,6 +6,7 @@ import { publicConnection } from '../database/postgres/tunnel-connections.js';
 import { parseTunnelPath } from '../proxy/paths.js';
 import { isIpLimitReached } from '../proxy/sockets.js';
 import { createDestinationMonitor } from './destinations.js';
+import { TRAFFIC_WORKER_MESSAGE } from '../database/sqlite/traffic-usage-messages.js';
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
@@ -71,12 +72,17 @@ export function createConnectionService({ connections, api, host, disconnect, li
   let stopping = false;
   let timer;
   let statsTimer;
+  let activityTimer;
   let destinationTimer;
   let pendingStats = null;
+  let pendingActivity = null;
   let pendingDestinations = null;
+  let statsQueue = Promise.resolve();
   let reconciliationError = null;
   let activityError = null;
   let coreStats = { status: 'loading', sampledAt: null, uptimeSeconds: null, error: null };
+  let collectionFailed = false;
+  let overflowError = null;
   let coreCounters = new Map();
   const blocked = new Set();
   const appliedCredentials = new Map();
@@ -89,6 +95,13 @@ export function createConnectionService({ connections, api, host, disconnect, li
   let listingVersion = 0;
   const destinationMonitor = createDestinationMonitor({
     api, store: destinations, listIds: async () => lodash.map(await listRows(), 'id'), logger, onChange,
+  });
+  trafficUsage.subscribe(event => {
+    if (event.type === TRAFFIC_WORKER_MESSAGE.SAMPLE) {
+      applyStats(event.result);
+    } else if (event.type === TRAFFIC_WORKER_MESSAGE.FAILURE) {
+      statsFailed(event.error, false, event.overflow);
+    }
   });
 
   function onChange() {
@@ -148,6 +161,12 @@ export function createConnectionService({ connections, api, host, disconnect, li
   function exclusive(operation) {
     const result = queue.then(() => guarded(operation));
     queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  function statsOperation(operation) {
+    const result = statsQueue.then(operation);
+    statsQueue = result.catch(() => {});
     return result;
   }
 
@@ -263,6 +282,28 @@ export function createConnectionService({ connections, api, host, disconnect, li
     return rows;
   }
 
+  function applyStats(saved) {
+    if (coreStats.sampledAt && saved.sampledAt && Date.parse(saved.sampledAt) < Date.parse(coreStats.sampledAt)) return;
+    coreCounters = saved.counters;
+    coreStats = {
+      status: collectionFailed || overflowError ? 'error' : 'ready', sampledAt: saved.sampledAt, uptimeSeconds: saved.uptimeSeconds,
+      error: overflowError ?? (collectionFailed ? coreStats.error : null),
+    };
+    onChange();
+  }
+
+  function statsFailed(error, collection = false, overflow = false) {
+    if (collection) collectionFailed = true;
+    if (overflow) overflowError = 'Traffic history writer queue overflowed; older samples were dropped and hourly usage may be incomplete.';
+    coreStats = {
+      ...coreStats,
+      status: 'error',
+      error: overflowError ?? 'Traffic totals could not be collected or saved; displayed totals may be stale. Check gateway logs, the embedded metrics store, and the V2Ray StatsService.',
+    };
+    logger.warn({ err: error }, 'V2Ray traffic collection or persistence failed');
+    onChange();
+  }
+
   async function collectStats(resetId) {
     try {
       const sample = await api.stats();
@@ -277,20 +318,14 @@ export function createConnectionService({ connections, api, host, disconnect, li
         counters.set(match[1], current);
       }
       const rows = await listRows();
-      const saved = await trafficUsage.record(sample, counters, lodash.map(rows, 'id'), resetId);
-      coreCounters = saved.counters;
-      coreStats = { status: 'ready', sampledAt: sample.sampledAt, uptimeSeconds: sample.uptimeSeconds, error: null };
+      const ids = lodash.map(rows, 'id');
+      collectionFailed = false;
+      if (resetId === undefined) trafficUsage.enqueue(sample, counters, ids);
+      else applyStats(await trafficUsage.record(sample, counters, ids, resetId));
     } catch (error) {
-      coreStats = {
-        ...coreStats,
-        status: 'error',
-        error: 'Traffic totals could not be collected or saved; displayed totals may be stale. Check gateway logs, the embedded metrics store, and the V2Ray StatsService.',
-      };
-      logger.warn({ err: error }, 'V2Ray traffic collection or persistence failed');
-      onChange();
+      statsFailed(error, true);
       return false;
     }
-    onChange();
     return true;
   }
 
@@ -314,10 +349,7 @@ export function createConnectionService({ connections, api, host, disconnect, li
 
   async function scheduleStats() {
     if (stopping) return;
-    pendingStats = exclusive(async () => {
-      await collectActivity();
-      await collectStats();
-    });
+    pendingStats = statsOperation(() => collectStats());
     try {
       await pendingStats;
     } finally {
@@ -325,6 +357,20 @@ export function createConnectionService({ connections, api, host, disconnect, li
       if (!stopping) {
         statsTimer = setTimeout(scheduleStats, 5000);
         statsTimer.unref();
+      }
+    }
+  }
+
+  async function scheduleActivity() {
+    if (stopping) return;
+    pendingActivity = collectActivity();
+    try {
+      await pendingActivity;
+    } finally {
+      pendingActivity = null;
+      if (!stopping) {
+        activityTimer = setTimeout(scheduleActivity, 5000);
+        activityTimer.unref();
       }
     }
   }
@@ -349,16 +395,17 @@ export function createConnectionService({ connections, api, host, disconnect, li
       coreCounters = saved.counters;
       coreStats = { ...coreStats, sampledAt: saved.sampledAt, uptimeSeconds: saved.uptimeSeconds };
       destinationMonitor.start();
-      await Promise.all([scheduleReconciliation(), scheduleStats(), scheduleDestinations()]);
+      await Promise.all([scheduleReconciliation(), scheduleStats(), scheduleActivity(), scheduleDestinations()]);
     },
     async close() {
       stopping = true;
       clearAuthorizations();
       clearTimeout(timer);
       clearTimeout(statsTimer);
+      clearTimeout(activityTimer);
       clearTimeout(destinationTimer);
       destinationMonitor.stop();
-      await Promise.all([queue, pendingStats, pendingDestinations]);
+      await Promise.all([queue, statsQueue, pendingActivity, pendingDestinations]);
       await destinationMonitor.flush();
       await collectActivity();
       api.close();
@@ -453,7 +500,7 @@ export function createConnectionService({ connections, api, host, disconnect, li
           const row = await find(id);
           const token = ['reset', 'subscription'].includes(action) ? randomUUID() : null;
           if (action === 'reset-stats') {
-            if (!await collectStats(id)) {
+            if (!await statsOperation(() => collectStats(id))) {
               throw createError(503, 'Traffic totals could not be reset; check gateway logs and retry. Previously saved totals are unchanged.');
             }
           } else if (action === 'rename') {
@@ -479,6 +526,7 @@ export function createConnectionService({ connections, api, host, disconnect, li
             await apply(row);
             if (action === 'delete') {
               await connections.remove(row);
+              await statsQueue;
               await trafficUsage.remove(id);
               await subscriptionActivity.remove(id);
               await destinationMonitor.remove(id);

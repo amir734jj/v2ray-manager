@@ -104,7 +104,8 @@ These are socket measurements, not device counts or proof of authentication.
 Separate V2Ray totals retain accumulated traffic attributed to authenticated credentials,
 persisted with Sequelize in embedded SQLite across gateway and V2Ray restarts.
 Both update about every five seconds; collection or storage failures mark core
-totals stale instead of reporting zero. Preserve the `gateway-metrics` volume.
+totals stale instead of reporting zero. A dedicated background worker writes traffic
+to SQLite without making proxy forwarding or normal sampling wait. Preserve the `gateway-metrics` volume.
 Accumulated totals are separate from the charts' retention. Administrators can
 see a subscription's hourly upload/download graph on **Status** or open it on
 its **Subscriptions** card. It shows the last 30 days by default, with 24-hour

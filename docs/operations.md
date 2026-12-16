@@ -618,7 +618,17 @@ has been collected. Statistics failures do not pause working connections.
 Core totals accumulate in embedded SQLite through Sequelize and survive gateway
 and V2Ray restarts, credential resets, and pause/resume. The
 `gateway_traffic_checkpoints` table stores totals and raw-counter checkpoints together
-in a committed transaction after each successful sample. Each update acquires an
+in a committed transaction after each successful sample. A dedicated worker
+handles traffic persistence: normal samples are queued without waiting for SQLite,
+and proxy forwarding and authorization never wait for that queue. Samples from
+the same UTC hour and core boot are coalesced while a write is pending; different
+hours or counter resets are kept separately. The queue is bounded to 60 pending
+samples; if it overflows, the oldest queued sample is dropped and a warning is
+shown and logged. Failed writes are reported, and subsequent samples retry from
+the last committed checkpoint. Dashboard history shows committed samples.
+Graceful shutdown drains queued samples; explicit
+total resets and subscription deletion still wait for their writes to complete.
+Each update acquires an
 immediate write transaction and reloads the committed checkpoint before computing
 deltas, preventing concurrent writers from overwriting a stale cached checkpoint.
 Out-of-order samples are rejected rather than being counted as resets. V2Ray uptime and
@@ -945,7 +955,7 @@ snapshot, so live socket changes are not delayed by database caching.
 
 Subscription activity writes include only changed rows and removed IDs. Traffic
 checkpoints skip database I/O when counters and core boot identity are unchanged;
-the latest sample metadata remains current in memory. Restart/reset detection
+the latest sample metadata remains current in the writer. Restart/reset detection
 and byte accumulation are unchanged. Resource samples retain their five-second
 cadence, with expired resource rows pruned at most once per minute.
 
