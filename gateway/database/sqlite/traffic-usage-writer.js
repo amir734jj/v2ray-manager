@@ -123,8 +123,8 @@ export async function createTrafficUsageWriter(path) {
       state = await request(MESSAGE.REMOVE, { subscriptionId: id });
       return state;
     },
-    history(id, range) {
-      return request(MESSAGE.HISTORY, { subscriptionId: id, range });
+    history(ids, range, options) {
+      return request(MESSAGE.HISTORY, { subscriptionIds: ids, range, options });
     },
     async close() {
       if (closed) return;

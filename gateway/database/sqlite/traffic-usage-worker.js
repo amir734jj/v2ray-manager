@@ -48,7 +48,7 @@ async function operation(message) {
     return usage.record(message.sample, counters(message), message.ids, message.resetId);
   }
   if (message.type === MESSAGE.REMOVE) return usage.remove(message.subscriptionId);
-  if (message.type === MESSAGE.HISTORY) return usage.history(message.subscriptionId, message.range);
+  if (message.type === MESSAGE.HISTORY) return usage.history(message.subscriptionIds, message.range, message.options);
 }
 
 async function drain() {
