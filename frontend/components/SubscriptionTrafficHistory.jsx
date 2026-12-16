@@ -32,10 +32,19 @@ function linesFor(history, metric) {
   }));
 }
 
+function isolatedSamples(plot, seriesIndex) {
+  const values = plot.data[seriesIndex];
+  const indices = [];
+  for (let index = 0; index < values.length; index++) {
+    if (values[index] != null && values[index - 1] == null && values[index + 1] == null) indices.push(index);
+  }
+  return indices.length ? indices : null;
+}
+
 function TrafficPlot({ history, lines, name }) {
   const container = useRef(null);
   const chart = useRef(null);
-  const signature = JSON.stringify(lines.map(line => [line.label, line.color, line.width]));
+  const signature = JSON.stringify(lines.map(line => [line.label, line.color]));
 
   useEffect(() => {
     const color = getComputedStyle(container.current).getPropertyValue('--bs-body-color').trim() || '#adb5bd';
@@ -52,7 +61,8 @@ function TrafficPlot({ history, lines, name }) {
       ],
       series: [
         { label: 'Hour (UTC)', value: (_plot, value) => value == null ? '—' : `${fullHourFormat.format(value * 1000)} UTC` },
-        ...lines.map(line => ({ label: line.label, stroke: line.color ?? color, width: line.width ?? 2, points: { show: false },
+        ...lines.map(line => ({ label: line.label, stroke: line.color, width: 2,
+          points: { show: false, filter: isolatedSamples, fill: line.color, size: 6 },
           value: (_plot, value) => value == null ? '—' : formatBytes(value) })),
       ],
     }, [[], ...lines.map(() => [])], container.current);
@@ -105,6 +115,9 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
         const response = await api.get(path, {
           params: { range }, signal: controller.signal,
         });
+        if (!connectionId && !Array.isArray(response.data?.subscriptions)) {
+          throw new Error('The gateway did not return per-subscription history.');
+        }
         if (active) {
           setHistory(response.data);
           setError('');
@@ -125,8 +138,8 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
     };
   }, [connectionId, range, retry]);
 
-  const hasData = history?.points.some(point => point.recorded);
   const lines = useMemo(() => history ? linesFor(history, metric) : [], [history, metric]);
+  const hasData = lines.some(line => line.values.some(value => value != null));
   const rangeId = `traffic-range-${connectionId ?? 'all'}`;
   return <div class="my-3" aria-label={`Hourly traffic for ${name}`}>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -143,7 +156,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
         </select>
       </>}
     </div>
-    <p class="small text-body-secondary">Hourly authenticated V2Ray usage (UTC), not gateway throughput. Upload is client to proxy; download is proxy to client. The current hour is incomplete. Gaps mean no samples were recorded. The graph refreshes every 30 seconds.
+    <p class="small text-body-secondary">Hourly authenticated V2Ray usage (UTC), not gateway throughput. Upload is client to proxy; download is proxy to client. The current hour is incomplete. Gaps mean no samples were recorded; isolated samples appear as dots. The graph refreshes every 30 seconds.
       {!connectionId && ' Each line represents one subscription; click a legend entry to hide or show it.'}</p>
     {loading && <p role="status">Loading traffic history...</p>}
     {error && <div class="alert alert-danger" role="alert">{error} <button class="btn btn-sm btn-outline-danger" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
