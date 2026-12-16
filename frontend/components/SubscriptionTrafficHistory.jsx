@@ -23,11 +23,22 @@ function linesFor(history, metric) {
   return history.subscriptions.flatMap((subscription, index) => {
     const name = subscription.name ?? subscription.id;
     const color = palette[index % palette.length];
+    const group = { key: subscription.id, name };
     return [
-      ...(metric === 'download' ? [] : [{ label: `${name} - Upload`, color, values: subscription.uploadBytes }]),
-      ...(metric === 'upload' ? [] : [{ label: `${name} - Download`, color, dash: downloadDash, values: subscription.downloadBytes }]),
+      ...(metric === 'download' ? [] : [{ label: `${name} - Upload`, color, group, direction: 'upload', values: subscription.uploadBytes }]),
+      ...(metric === 'upload' ? [] : [{ label: `${name} - Download`, color, dash: downloadDash, group, direction: 'download', values: subscription.downloadBytes }]),
     ];
   });
+}
+
+function legendGroups(lines) {
+  const groups = new Map();
+  lines.forEach((line, index) => {
+    if (!line.group) return;
+    if (!groups.has(line.group.key)) groups.set(line.group.key, { ...line.group, color: line.color, lines: [] });
+    groups.get(line.group.key).lines.push({ ...line, index });
+  });
+  return [...groups.values()];
 }
 
 function isolatedSamples(plot, seriesIndex) {
@@ -43,6 +54,20 @@ function TrafficPlot({ history, lines, name }) {
   const container = useRef(null);
   const chart = useRef(null);
   const signature = JSON.stringify(lines.map(line => [line.label, line.color, line.dash]));
+  const groups = useMemo(() => legendGroups(lines), [lines]);
+  const grouped = groups.length > 0;
+  const [hidden, setHidden] = useState(() => new Set());
+  const hiddenRef = useRef(hidden);
+  const [cursorIndex, setCursorIndex] = useState(null);
+
+  function toggle(group) {
+    const next = new Set(hiddenRef.current);
+    if (next.has(group.key)) next.delete(group.key);
+    else next.add(group.key);
+    hiddenRef.current = next;
+    setHidden(next);
+    for (const line of group.lines) chart.current?.setSeries(line.index + 1, { show: !next.has(group.key) });
+  }
 
   useEffect(() => {
     const color = getComputedStyle(container.current).getPropertyValue('--bs-body-color').trim() || '#adb5bd';
@@ -60,9 +85,12 @@ function TrafficPlot({ history, lines, name }) {
       series: [
         { label: 'Time (UTC)', value: (_plot, value) => value == null ? '—' : `${timeFormat.format(value * 1000)} UTC` },
         ...lines.map(line => ({ label: line.label, stroke: line.color, width: 2, dash: line.dash,
+          show: !line.group || !hiddenRef.current.has(line.group.key),
           points: { show: false, filter: isolatedSamples, fill: line.color, size: 6 },
           value: (_plot, value) => value == null ? '—' : formatBytes(value) })),
       ],
+      legend: { show: !grouped },
+      hooks: grouped ? { setCursor: [current => setCursorIndex(current.cursor.idx ?? null)] } : {},
     }, [[], ...lines.map(() => [])], container.current);
     chart.current = plot;
     const observer = new ResizeObserver(entries => {
@@ -87,7 +115,25 @@ function TrafficPlot({ history, lines, name }) {
     plot.setScale('y', { min: 0, max: maximum || 1 });
   }, [history, lines]);
 
-  return <div ref={container} role="img" aria-label={`Traffic history for ${name}; exact values are available in the table below`} />;
+  const cursorPoint = cursorIndex == null ? null : history.points[cursorIndex];
+  return <>
+    <div ref={container} role="img" aria-label={`Traffic history for ${name}; exact values are available in the table below`} />
+    {grouped && <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 small mt-2" aria-label="Chart legend">
+      <span class="text-body-secondary">
+        {cursorPoint ? pointTime(cursorPoint) : 'Solid line: upload. Dashed line: download.'}
+      </span>
+      {groups.map(group => <button type="button" key={group.key} aria-pressed={!hidden.has(group.key)}
+        class="btn btn-link btn-sm p-0 text-body text-decoration-none" style={{ opacity: hidden.has(group.key) ? 0.4 : 1 }}
+        title={hidden.has(group.key) ? `Show ${group.name}` : `Hide ${group.name}`} onClick={() => toggle(group)}>
+        <span aria-hidden="true" style={{ display: 'inline-block', width: '1em', height: '1em', marginRight: '0.35em',
+          verticalAlign: '-0.15em', border: `2px solid ${group.color}` }} />
+        {group.name}
+        {cursorPoint && group.lines.map(line => <span key={line.direction} class="ms-1 text-body-secondary">
+          {line.direction === 'upload' ? '↑' : '↓'} {line.values[cursorIndex] == null ? '—' : formatBytes(line.values[cursorIndex])}
+        </span>)}
+      </button>)}
+    </div>}
+  </>;
 }
 
 export default function SubscriptionTrafficHistory({ connectionId, name }) {
