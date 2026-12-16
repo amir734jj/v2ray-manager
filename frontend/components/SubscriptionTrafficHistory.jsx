@@ -87,7 +87,14 @@ function TrafficPlot({ history, lines, name }) {
     else next.add(group.key);
     hiddenRef.current = next;
     setHidden(next);
-    for (const line of group.lines) chart.current?.setSeries(line.index + 1, { show: !next.has(group.key) });
+    const plot = chart.current;
+    if (plot) {
+      const { min, max } = plot.scales.y;
+      plot.batch(() => {
+        for (const line of group.lines) plot.setSeries(line.index + 1, { show: !next.has(group.key) });
+        plot.setScale('y', { min, max });
+      });
+    }
   }
 
   useEffect(() => {
@@ -158,7 +165,7 @@ function TrafficPlot({ history, lines, name }) {
 }
 
 export default function SubscriptionTrafficHistory({ connectionId, name }) {
-  const [range, setRange] = useState('30d');
+  const [range, setRange] = useState('6h');
   const [metric, setMetric] = useState('both');
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
