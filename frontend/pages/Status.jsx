@@ -81,7 +81,7 @@ function SubscriptionUsage({ resource }) {
   const connections = resource.data?.connections ?? [];
   const connection = connections.find(item => item.id === selected);
   return <section class="mb-4" aria-labelledby="subscription-usage">
-    <h2 class="h4" id="subscription-usage">Subscription hourly usage</h2>
+    <h2 class="h4" id="subscription-usage">Subscription usage</h2>
     {resource.error && <div class="alert alert-danger" role="alert">Subscription list: {resource.error}</div>}
     {resource.loading && <p role="status">Loading subscriptions...</p>}
     {resource.data && (connections.length ? <>

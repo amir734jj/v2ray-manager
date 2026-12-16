@@ -1,10 +1,9 @@
 import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Sequelize } from 'sequelize';
-import { createTrafficUsage } from './traffic-usage.js';
+import { createTrafficUsage, trafficBucketStart } from './traffic-usage.js';
 import { TRAFFIC_WORKER_MESSAGE as MESSAGE } from './traffic-usage-messages.js';
 
-const HOUR = 60 * 60 * 1000;
 const MAX_PENDING = 60;
 const database = new Sequelize({
   dialect: 'sqlite', storage: join(workerData.path, 'metrics.sqlite'), logging: false,
@@ -27,7 +26,7 @@ function counters(message) {
 function canCoalesce(previous, next) {
   const nextIds = new Set(next.ids);
   if (Date.parse(next.sample.sampledAt) < Date.parse(previous.sample.sampledAt)
-    || Math.floor(Date.parse(previous.sample.sampledAt) / HOUR) !== Math.floor(Date.parse(next.sample.sampledAt) / HOUR)
+    || trafficBucketStart(Date.parse(previous.sample.sampledAt)) !== trafficBucketStart(Date.parse(next.sample.sampledAt))
     || previous.sample.uptimeSeconds > next.sample.uptimeSeconds
     || previous.sample.bootWindow.min > next.sample.bootWindow.max || previous.sample.bootWindow.max < next.sample.bootWindow.min
     || previous.ids.length !== next.ids.length || previous.ids.some(id => !nextIds.has(id))) return false;

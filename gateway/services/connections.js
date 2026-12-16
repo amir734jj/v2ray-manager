@@ -294,7 +294,7 @@ export function createConnectionService({ connections, api, host, disconnect, li
 
   function statsFailed(error, collection = false, overflow = false) {
     if (collection) collectionFailed = true;
-    if (overflow) overflowError = 'Traffic history writer queue overflowed; older samples were dropped and hourly usage may be incomplete.';
+    if (overflow) overflowError = 'Traffic history writer queue overflowed; older samples were dropped and traffic history may be incomplete.';
     coreStats = {
       ...coreStats,
       status: 'error',

@@ -38,7 +38,7 @@ function TrafficHistoryPanel({ connection }) {
   return <div class="mt-3">
     <button class="btn btn-outline-secondary" aria-expanded={open} aria-controls={`traffic-history-${connection.id}`}
       onClick={() => setOpen(value => !value)}>
-      {open ? 'Hide hourly traffic graph' : 'Show hourly traffic graph'}
+      {open ? 'Hide traffic history graph' : 'Show traffic history graph'}
     </button>
     <div id={`traffic-history-${connection.id}`} hidden={!open}>
       {open && <SubscriptionTrafficHistory connectionId={connection.id} name={connection.name} />}
@@ -73,7 +73,7 @@ function SubscriptionList() {
 
   function change(connection, action) {
     if (action === 'reset' && !window.confirm(`Reset credentials for ${connection.name}? Existing profiles and the subscription URL will stop working.`)) return;
-    if (action === 'reset-stats' && !window.confirm(`Reset accumulated upload and download totals for ${connection.name} to zero? This cannot be undone. Hourly history, active connections and credentials will not change.`)) return;
+    if (action === 'reset-stats' && !window.confirm(`Reset accumulated upload and download totals for ${connection.name} to zero? This cannot be undone. Traffic history, active connections and credentials will not change.`)) return;
     if (action === 'subscription' && !window.confirm(`Replace the subscription URL for ${connection.name}? The old URL will stop updating, but existing tunnel profiles will continue working.`)) return;
     if (action === 'delete' && !window.confirm(`Permanently delete ${connection.name}? Its subscription URL and existing profiles will stop working, and active tunnels will be closed. This cannot be undone.`)) return;
     perform(`/api/connections/${connection.id}/${action}`);
