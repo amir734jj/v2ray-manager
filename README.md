@@ -105,7 +105,12 @@ Separate V2Ray totals retain accumulated traffic attributed to authenticated cre
 persisted with Sequelize in embedded SQLite across gateway and V2Ray restarts.
 Both update about every five seconds; collection or storage failures mark core
 totals stale instead of reporting zero. Preserve the `gateway-metrics` volume.
-Accumulated totals are separate from the charts' 24-hour retention.
+Accumulated totals are separate from the charts' retention. Administrators can
+see a subscription's hourly upload/download graph on **Status** or open it on
+its **Subscriptions** card. It shows the last 30 days by default, with 24-hour
+and 7-day views also available; hourly UTC records are retained for 30 days. Resetting accumulated
+totals does not erase hourly history. The current hour is incomplete; hours
+without a successful sample are shown as gaps.
 Traffic not sampled before a V2Ray reset cannot be recovered.
 Redeploy V2Ray once to enable
 the StatsService and user counters.

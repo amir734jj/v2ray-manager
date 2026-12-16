@@ -3,6 +3,7 @@ import prettyBytes from 'pretty-bytes';
 import { api, errorMessage } from '../api.js';
 import TrafficRate from '../components/TrafficRate.jsx';
 import SubscriptionDownloads from '../components/SubscriptionDownloads.jsx';
+import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
 import { useResource } from '../useResource.js';
 
 function Timestamp({ value, empty }) {
@@ -32,6 +33,19 @@ function IpLimitForm({ connection, busy, onSave }) {
   </form>;
 }
 
+function TrafficHistoryPanel({ connection }) {
+  const [open, setOpen] = useState(false);
+  return <div class="mt-3">
+    <button class="btn btn-outline-secondary" aria-expanded={open} aria-controls={`traffic-history-${connection.id}`}
+      onClick={() => setOpen(value => !value)}>
+      {open ? 'Hide hourly traffic graph' : 'Show hourly traffic graph'}
+    </button>
+    <div id={`traffic-history-${connection.id}`} hidden={!open}>
+      {open && <SubscriptionTrafficHistory connectionId={connection.id} name={connection.name} />}
+    </div>
+  </div>;
+}
+
 function SubscriptionList() {
   const { data, error: refreshError, loading, refresh } = useResource('/api/connections');
   const [error, setError] = useState('');
@@ -59,7 +73,7 @@ function SubscriptionList() {
 
   function change(connection, action) {
     if (action === 'reset' && !window.confirm(`Reset credentials for ${connection.name}? Existing profiles and the subscription URL will stop working.`)) return;
-    if (action === 'reset-stats' && !window.confirm(`Reset accumulated upload and download totals for ${connection.name} to zero? This cannot be undone. Active connections and credentials will not change.`)) return;
+    if (action === 'reset-stats' && !window.confirm(`Reset accumulated upload and download totals for ${connection.name} to zero? This cannot be undone. Hourly history, active connections and credentials will not change.`)) return;
     if (action === 'subscription' && !window.confirm(`Replace the subscription URL for ${connection.name}? The old URL will stop updating, but existing tunnel profiles will continue working.`)) return;
     if (action === 'delete' && !window.confirm(`Permanently delete ${connection.name}? Its subscription URL and existing profiles will stop working, and active tunnels will be closed. This cannot be undone.`)) return;
     perform(`/api/connections/${connection.id}/${action}`);
@@ -160,6 +174,7 @@ function SubscriptionList() {
               <div class="col"><dt class="small text-body-secondary">Core upload total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.uploadBytes ?? null} status={data.coreStats?.status} /></dd></div>
               <div class="col"><dt class="small text-body-secondary">Core download total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.downloadBytes ?? null} status={data.coreStats?.status} /></dd></div>
             </dl>
+            <TrafficHistoryPanel connection={connection} />
             <div class="mt-3">
               <h3 class="h6">Connected IPs</h3>
               {connection.connectedIps.length ? <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0"

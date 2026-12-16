@@ -1,9 +1,22 @@
-import { DataTypes, Transaction } from 'sequelize';
+import { DataTypes, Op, Transaction } from 'sequelize';
+import createError from 'http-errors';
 import lodash from 'lodash';
 
 const counterFields = [['uploadBytes', 'rawUploadBytes'], ['downloadBytes', 'rawDownloadBytes']];
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const bytePattern = /^(0|[1-9][0-9]*)$/;
+const HOUR_MS = 60 * 60 * 1000;
+const ranges = { '24h': 24, '7d': 7 * 24, '30d': 30 * 24 };
+const WRITE_BATCH = 200;
+const hourOf = timestamp => Math.floor(timestamp / HOUR_MS) * HOUR_MS;
+
+function validateCounters(counters) {
+  for (const [field] of counterFields) {
+    if (counters[field] !== undefined && (typeof counters[field] !== 'string' || !bytePattern.test(counters[field]))) {
+      throw new Error('Invalid V2Ray traffic counter');
+    }
+  }
+}
 
 function validateWindow(window) {
   if (!window || !Number.isSafeInteger(window.min) || !Number.isSafeInteger(window.max) || window.min > window.max) {
@@ -28,12 +41,19 @@ function validateState(state) {
   }
 }
 
-export async function createTrafficUsage(database) {
+export async function createTrafficUsage(database, clock = Date.now) {
   const Checkpoint = database.define('TrafficCheckpoint', {
     id: { type: DataTypes.STRING(16), primaryKey: true },
     value: { type: DataTypes.JSON, allowNull: false },
   }, { tableName: 'gateway_traffic_checkpoints', timestamps: false });
   await Checkpoint.sync();
+  const Hourly = database.define('SubscriptionTrafficHour', {
+    connectionId: { type: DataTypes.UUID, primaryKey: true },
+    hour: { type: DataTypes.BIGINT, primaryKey: true },
+    uploadBytes: { type: DataTypes.TEXT, allowNull: false },
+    downloadBytes: { type: DataTypes.TEXT, allowNull: false },
+  }, { tableName: 'gateway_subscription_traffic_hours', timestamps: false, indexes: [{ fields: ['hour'] }] });
+  await Hourly.sync();
 
   async function readState(transaction) {
     const row = await Checkpoint.findByPk('state', { transaction });
@@ -43,6 +63,7 @@ export async function createTrafficUsage(database) {
   }
 
   let state = await readState();
+  let lastPrunedHour = null;
 
   function snapshot() {
     return {
@@ -54,29 +75,47 @@ export async function createTrafficUsage(database) {
     };
   }
 
-  async function update(transform) {
+  async function update(transform, cleanup) {
     const next = await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
       const current = await readState(transaction);
       // Idle samples refine boot timing without writing counters.
       const latest = state && current && Date.parse(state.sampledAt) > Date.parse(current.sampledAt)
         && lodash.isEqual(state.connections, current.connections) ? state : current;
       const updated = transform(latest);
+      if (updated !== undefined) {
+        validateState(updated);
+        await Checkpoint.upsert({ id: 'state', value: updated }, { transaction });
+      }
+      if (cleanup) await cleanup(transaction);
       if (updated === undefined) return latest;
-      validateState(updated);
-      await Checkpoint.upsert({ id: 'state', value: updated }, { transaction });
       return updated;
     });
     state = next;
     return snapshot();
   }
 
+  async function prune(hour, transaction) {
+    if (lastPrunedHour === hour) return;
+    await Hourly.destroy({ where: { hour: { [Op.lt]: hour - (ranges['30d'] - 1) * HOUR_MS } }, transaction });
+  }
+
   return {
     snapshot,
     async record(sample, counters, ids, resetId) {
       validateWindow(sample.bootWindow);
+      if (typeof sample.sampledAt !== 'string' || !Number.isFinite(Date.parse(sample.sampledAt))
+        || !Number.isInteger(sample.uptimeSeconds) || sample.uptimeSeconds < 0) throw new Error('Invalid V2Ray traffic sample');
+      if (!Array.isArray(ids) || ids.some(id => !uuidPattern.test(id)) || new Set(ids).size !== ids.length) {
+        throw new Error('Invalid V2Ray traffic subscription IDs');
+      }
+      for (const [id, values] of counters) {
+        if (!uuidPattern.test(id)) throw new Error('Invalid V2Ray traffic subscription ID');
+        validateCounters(values);
+      }
       if (resetId !== undefined && !ids.includes(resetId)) {
         throw new Error('Cannot reset traffic for an unknown subscription');
       }
+      const hour = hourOf(Date.parse(sample.sampledAt));
       const transform = currentState => {
         if (currentState && Date.parse(sample.sampledAt) < Date.parse(currentState.sampledAt)) {
           throw new Error('Out-of-order V2Ray traffic sample; retry collection');
@@ -84,10 +123,12 @@ export async function createTrafficUsage(database) {
         const sameBoot = currentState && sample.uptimeSeconds >= currentState.uptimeSeconds
           && sample.bootWindow.min <= currentState.bootWindow.max && sample.bootWindow.max >= currentState.bootWindow.min;
         const connections = {};
+        const deltas = new Map();
         for (const id of ids) {
           const previous = currentState?.connections[id];
           const current = counters.get(id);
           const next = {};
+          const usage = {};
           for (const [field, rawField] of counterFields) {
             const previousRaw = sameBoot ? BigInt(previous?.[rawField] ?? '0') : 0n;
             const raw = current?.[field] === undefined ? previousRaw : BigInt(current[field]);
@@ -95,10 +136,12 @@ export async function createTrafficUsage(database) {
             const delta = raw >= previousRaw ? raw - previousRaw : raw;
             next[field] = id === resetId ? '0' : (BigInt(previous?.[field] ?? '0') + delta).toString();
             next[rawField] = raw.toString();
+            usage[field] = delta;
           }
           connections[id] = next;
+          deltas.set(id, usage);
         }
-        return {
+        const updated = {
           version: 1, sampledAt: sample.sampledAt, uptimeSeconds: sample.uptimeSeconds,
           bootWindow: sameBoot ? {
             min: Math.max(currentState.bootWindow.min, sample.bootWindow.min),
@@ -106,16 +149,61 @@ export async function createTrafficUsage(database) {
           } : sample.bootWindow,
           connections,
         };
+        return { updated, deltas };
       };
-      const next = transform(state);
+      const { updated: next } = transform(state);
       validateState(next);
       if (state && sample.uptimeSeconds >= state.uptimeSeconds
         && sample.bootWindow.min <= state.bootWindow.max && sample.bootWindow.max >= state.bootWindow.min
-        && lodash.isEqual(state.connections, next.connections)) {
+        && lodash.isEqual(state.connections, next.connections)
+        && hourOf(Date.parse(state.sampledAt)) === hour && lastPrunedHour === hour) {
         state = next;
         return snapshot();
       }
-      return update(transform);
+      const saved = await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+        const current = await readState(transaction);
+        const latest = state && current && Date.parse(state.sampledAt) > Date.parse(current.sampledAt)
+          && lodash.isEqual(state.connections, current.connections) ? state : current;
+        const { updated, deltas } = transform(latest);
+        validateState(updated);
+        const changed = !latest || !lodash.isEqual(latest.connections, updated.connections);
+        if (changed || hourOf(Date.parse(latest.sampledAt)) !== hour) {
+          await Checkpoint.upsert({ id: 'state', value: updated }, { transaction });
+        }
+        const removed = Object.keys(latest?.connections ?? {}).filter(id => !ids.includes(id));
+        for (const batch of lodash.chunk(removed, WRITE_BATCH)) {
+          await Hourly.destroy({ where: { connectionId: { [Op.in]: batch } }, transaction });
+        }
+        const hourly = new Map();
+        const needsRow = ids.filter(id => {
+          const usage = deltas.get(id);
+          return usage.uploadBytes !== 0n || usage.downloadBytes !== 0n || !latest?.connections[id]
+            || lastPrunedHour !== hour || hourOf(Date.parse(latest.sampledAt)) !== hour;
+        });
+        for (const batch of lodash.chunk(needsRow, WRITE_BATCH)) {
+          const rows = await Hourly.findAll({ where: { connectionId: { [Op.in]: batch }, hour }, transaction, raw: true });
+          for (const row of rows) hourly.set(row.connectionId, row);
+        }
+        const writes = [];
+        for (const connectionId of needsRow) {
+          const usage = deltas.get(connectionId);
+          const previous = hourly.get(connectionId);
+          if (previous && usage.uploadBytes === 0n && usage.downloadBytes === 0n) continue;
+          writes.push({
+            connectionId, hour,
+            uploadBytes: (BigInt(previous?.uploadBytes ?? '0') + usage.uploadBytes).toString(),
+            downloadBytes: (BigInt(previous?.downloadBytes ?? '0') + usage.downloadBytes).toString(),
+          });
+        }
+        for (const batch of lodash.chunk(writes, WRITE_BATCH)) {
+          await Hourly.bulkCreate(batch, { updateOnDuplicate: ['uploadBytes', 'downloadBytes'], transaction });
+        }
+        await prune(hour, transaction);
+        return updated;
+      });
+      state = saved;
+      lastPrunedHour = hour;
+      return snapshot();
     },
     async remove(id) {
       await update(current => {
@@ -123,7 +211,26 @@ export async function createTrafficUsage(database) {
         const connections = { ...current.connections };
         delete connections[id];
         return { ...current, connections };
+      }, transaction => Hourly.destroy({ where: { connectionId: id }, transaction }));
+    },
+    async history(id, range = '30d') {
+      if (typeof range !== 'string' || !Object.hasOwn(ranges, range)) throw createError(400, 'Invalid subscription traffic history range');
+      const hours = ranges[range];
+      const end = hourOf(clock()) + HOUR_MS;
+      const start = end - hours * HOUR_MS;
+      const rows = await Hourly.findAll({
+        where: { connectionId: id, hour: { [Op.gte]: start, [Op.lt]: end } },
+        order: [['hour', 'ASC']], raw: true,
       });
+      const saved = new Map(rows.map(row => [Number(row.hour), row]));
+      const points = Array.from({ length: hours }, (_, index) => {
+        const timestamp = start + index * HOUR_MS;
+        const row = saved.get(timestamp);
+        return {
+          timestamp, uploadBytes: row?.uploadBytes ?? '0', downloadBytes: row?.downloadBytes ?? '0', recorded: Boolean(row),
+        };
+      });
+      return { range, start, end, points };
     },
   };
 }

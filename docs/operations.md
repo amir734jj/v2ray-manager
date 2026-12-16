@@ -290,7 +290,7 @@ The administrator's **Subscriptions** page provides:
   accumulated core upload/download totals. Current V2Ray counters are checkpointed
   in the same durable write, so only new traffic is added afterward, including
   after a gateway restart. Credentials, active tunnels, IP limits, live gateway
-  rates, and other subscriptions are unchanged. If sampling or persistence fails,
+  rates, hourly history, and other subscriptions are unchanged. If sampling or persistence fails,
   the action returns HTTP 503 without changing the saved totals; retry after
   resolving the error.
 - **Replace subscription URL:** issue a new URL without changing tunnel
@@ -485,6 +485,25 @@ traffic totals and previous activity remain visible when no tunnels are open:
   stable internal subscription identifier. Byte totals are decimal strings in the API
   to preserve 64-bit precision.
 
+The administrator-only **Status** page offers a subscription selector for hourly
+usage; each **Subscriptions** card also offers **Show hourly traffic graph**.
+`GET /api/connections/:id/traffic-history?range=30d` returns `range`, `start`,
+`end`, `points`, and `coreStats`. The ranges are `30d` (default), `7d`, and `24h`.
+Each point has `timestamp` (UTC hour start in milliseconds), decimal-string
+`uploadBytes`/`downloadBytes`, and `recorded` (false when no successful sample
+was collected in that hour). The current hour is incomplete. The graph refreshes
+every 30 seconds while visible; an expandable table gives exact hourly values.
+Traffic is attributed to the UTC hour in which a counter increase was sampled.
+After downtime, an increase is assigned to the hour of the next successful sample;
+no usage is inferred for missing hours. The first available V2Ray counters are
+assigned to the first observed hour when no checkpoint exists for a subscription.
+Existing accumulated totals are not backfilled when upgrading to hourly history.
+Resetting totals leaves hourly history intact; deleting a subscription removes it.
+Records are stored in `gateway_subscription_traffic_hours` and retained for
+30 days (the current UTC hour and preceding 29 days plus 23 hours), independently
+of the 24-hour resource charts and accumulated totals. This is sampled usage,
+not exact billing data.
+
 The `gateway_subscription_activity` SQLite table stores each subscription's
 `lastTrafficAt` and last observed `connectedSince`. The existing five-second
 collection loop saves these independently of V2Ray statistics availability and
@@ -617,8 +636,8 @@ Deleting a subscription removes its saved usage; orphaned entries are also
 removed on the next successful sample.
 
 Preserve and back up the `gateway-metrics` volume at `GATEWAY_METRICS_PATH`.
-Accumulated totals are not subject to the charts' 24-hour retention. Removing that
-volume loses the accumulated totals and checkpoints. SQLite uses local file locks
+Accumulated totals are not subject to chart retention. Removing that
+volume loses the accumulated totals, checkpoints, and hourly history. SQLite uses local file locks
 and bounded retries for `SQLITE_BUSY`; only one writer commits at a time.
 The metrics database uses WAL mode so readers can proceed alongside a writer;
 write durability is not reduced. Use a SQLite-aware backup/snapshot procedure,

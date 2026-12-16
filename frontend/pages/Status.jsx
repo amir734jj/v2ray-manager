@@ -6,6 +6,7 @@ import { api, errorMessage } from '../api.js';
 import Table from '../components/Table.jsx';
 import ResourceCharts from '../components/ResourceCharts.jsx';
 import Rate from '../components/TrafficRate.jsx';
+import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
 import TunnelDiagnostics from '../components/TunnelDiagnostics.jsx';
 import { useResource } from '../useResource.js';
 
@@ -75,6 +76,25 @@ function OnlineSubscriptions({ resource }) {
   </section>;
 }
 
+function SubscriptionUsage({ resource }) {
+  const [selected, setSelected] = useState('');
+  const connections = resource.data?.connections ?? [];
+  const connection = connections.find(item => item.id === selected) ?? connections[0];
+  return <section class="mb-4" aria-labelledby="subscription-usage">
+    <h2 class="h4" id="subscription-usage">Subscription hourly usage</h2>
+    {resource.error && <div class="alert alert-danger" role="alert">Subscription list: {resource.error}</div>}
+    {resource.loading && <p role="status">Loading subscriptions...</p>}
+    {resource.data && (connection ? <>
+      <label class="form-label" for="traffic-subscription">Subscription</label>
+      <select id="traffic-subscription" class="form-select w-auto" value={connection.id}
+        onChange={event => setSelected(event.currentTarget.value)}>
+        {connections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <SubscriptionTrafficHistory key={connection.id} connectionId={connection.id} name={connection.name} />
+    </> : <p class="text-body-secondary">No subscriptions available.</p>)}
+  </section>;
+}
+
 function SubscriptionNames({ connections, resource }) {
   if (!resource.data) return <span class="text-body-secondary">{resource.loading ? 'Loading...' : 'Unavailable'}</span>;
   const stale = resource.error || resource.data.tunnelError;
@@ -140,6 +160,7 @@ function StatusContent({ user, subscriptionResource }) {
             lastUpdatedAt={lastUpdatedAt} stale={Boolean(refreshError || loading)} />}
         </div>
         <OnlineSubscriptions resource={subscriptionResource} />
+        <SubscriptionUsage resource={subscriptionResource} />
       </>}
       <h2 class="h4">Gateway process resources</h2>
       <p class="text-body-secondary">CPU averages the latest sampling interval; 100% is one CPU core and usage can exceed 100%. Memory is for the gateway process only, not the host, container total, or V2Ray.</p>

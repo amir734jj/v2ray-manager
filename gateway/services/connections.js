@@ -417,6 +417,12 @@ export function createConnectionService({ connections, api, host, disconnect, li
         };
       });
     },
+    async trafficHistory(id, range) {
+      return guarded(async () => {
+        await find(id);
+        return { ...await trafficUsage.history(id, range), coreStats: { ...coreStats } };
+      });
+    },
     setDestinationRetention(hours) {
       return exclusive(async () => {
         await destinations.setRetentionHours(hours);
