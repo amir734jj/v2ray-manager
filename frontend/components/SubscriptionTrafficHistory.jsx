@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
@@ -11,10 +11,35 @@ const fullHourFormat = new Intl.DateTimeFormat(undefined, {
 });
 const formatBytes = value => prettyBytes(Number(value), { binary: true });
 const pointTime = point => `${fullHourFormat.format(point.timestamp)} UTC`;
+const metrics = [['both', 'Upload + download'], ['upload', 'Upload'], ['download', 'Download']];
+const palette = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5', '#79dfc1', '#c5b3e6'];
 
-function TrafficPlot({ history, name }) {
+function selectBytes(metric, upload, download) {
+  if (upload == null) return null;
+  if (metric === 'upload') return upload;
+  if (metric === 'download') return download;
+  return (BigInt(upload) + BigInt(download)).toString();
+}
+
+function linesFor(history, metric) {
+  if (!history.subscriptions) return [
+    { label: 'Upload', color: '#6ea8fe', values: history.points.map(point => point.recorded ? point.uploadBytes : null) },
+    { label: 'Download', color: '#75b798', values: history.points.map(point => point.recorded ? point.downloadBytes : null) },
+  ];
+  return [
+    { label: 'All subscriptions', width: 3,
+      values: history.points.map(point => point.recorded ? selectBytes(metric, point.uploadBytes, point.downloadBytes) : null) },
+    ...history.subscriptions.map((subscription, index) => ({
+      label: subscription.name ?? subscription.id, color: palette[index % palette.length],
+      values: subscription.uploadBytes.map((upload, hour) => selectBytes(metric, upload, subscription.downloadBytes[hour])),
+    })),
+  ];
+}
+
+function TrafficPlot({ history, lines, name }) {
   const container = useRef(null);
   const chart = useRef(null);
+  const signature = JSON.stringify(lines.map(line => [line.label, line.color, line.width]));
 
   useEffect(() => {
     const color = getComputedStyle(container.current).getPropertyValue('--bs-body-color').trim() || '#adb5bd';
@@ -31,12 +56,10 @@ function TrafficPlot({ history, name }) {
       ],
       series: [
         { label: 'Hour (UTC)', value: (_plot, value) => value == null ? '—' : `${fullHourFormat.format(value * 1000)} UTC` },
-        { label: 'Upload', stroke: '#6ea8fe', width: 2, points: { show: false },
-          value: (_plot, value) => value == null ? '—' : formatBytes(value) },
-        { label: 'Download', stroke: '#75b798', width: 2, points: { show: false },
-          value: (_plot, value) => value == null ? '—' : formatBytes(value) },
+        ...lines.map(line => ({ label: line.label, stroke: line.color ?? color, width: line.width ?? 2, points: { show: false },
+          value: (_plot, value) => value == null ? '—' : formatBytes(value) })),
       ],
-    }, [[], [], []], container.current);
+    }, [[], ...lines.map(() => [])], container.current);
     chart.current = plot;
     const observer = new ResizeObserver(entries => {
       const width = Math.floor(entries[0].contentRect.width);
@@ -48,29 +71,24 @@ function TrafficPlot({ history, name }) {
       plot.destroy();
       chart.current = null;
     };
-  }, []);
+  }, [signature]);
 
   useEffect(() => {
     if (!chart.current) return;
     const plot = chart.current;
-    const points = history.points;
-    plot.setData([
-      points.map(point => point.timestamp / 1000),
-      points.map(point => point.recorded ? Number(point.uploadBytes) : null),
-      points.map(point => point.recorded ? Number(point.downloadBytes) : null),
-    ], false);
+    const series = lines.map(line => line.values.map(value => value == null ? null : Number(value)));
+    plot.setData([history.points.map(point => point.timestamp / 1000), ...series], false);
     plot.setScale('x', { min: history.start / 1000, max: history.end / 1000 });
-    const maximum = points.reduce((max, point) => Math.max(max, Number(point.uploadBytes), Number(point.downloadBytes)), 0);
+    const maximum = series.reduce((max, values) => values.reduce((top, value) => Math.max(top, value ?? 0), max), 0);
     plot.setScale('y', { min: 0, max: maximum || 1 });
-    plot.series[1].value = (_plot, value, _series, index) => value == null ? '—' : formatBytes(index == null ? value : points[index].uploadBytes);
-    plot.series[2].value = (_plot, value, _series, index) => value == null ? '—' : formatBytes(index == null ? value : points[index].downloadBytes);
-  }, [history]);
+  }, [history, lines]);
 
-  return <div ref={container} role="img" aria-label={`Hourly upload and download traffic for ${name}; exact values are available in the table below`} />;
+  return <div ref={container} role="img" aria-label={`Hourly traffic for ${name}; exact values are available in the table below`} />;
 }
 
 export default function SubscriptionTrafficHistory({ connectionId, name }) {
   const [range, setRange] = useState('30d');
+  const [metric, setMetric] = useState('both');
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -83,11 +101,12 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
     setHistory(null);
     setLoading(true);
     setError('');
+    const path = connectionId ? `/api/connections/${connectionId}/traffic-history` : '/api/connections/traffic-history';
     const load = async () => {
       if (pending) return;
       pending = true;
       try {
-        const response = await api.get(`/api/connections/${connectionId}/traffic-history`, {
+        const response = await api.get(path, {
           params: { range }, signal: controller.signal,
         });
         if (active) {
@@ -111,28 +130,40 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
   }, [connectionId, range, retry]);
 
   const hasData = history?.points.some(point => point.recorded);
+  const lines = useMemo(() => history ? linesFor(history, metric) : [], [history, metric]);
+  const rangeId = `traffic-range-${connectionId ?? 'all'}`;
   return <div class="my-3" aria-label={`Hourly traffic for ${name}`}>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <label class="form-label mb-0" for={`traffic-range-${connectionId}`}>Time range</label>
-      <select id={`traffic-range-${connectionId}`} class="form-select w-auto" value={range}
+      <label class="form-label mb-0" for={rangeId}>Time range</label>
+      <select id={rangeId} class="form-select w-auto" value={range}
         onChange={event => setRange(event.currentTarget.value)}>
         {ranges.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
+      {!connectionId && <>
+        <label class="form-label mb-0" for="traffic-metric-all">Traffic</label>
+        <select id="traffic-metric-all" class="form-select w-auto" value={metric}
+          onChange={event => setMetric(event.currentTarget.value)}>
+          {metrics.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </>}
     </div>
-    <p class="small text-body-secondary">Hourly authenticated V2Ray usage (UTC), not gateway throughput. Upload is client to proxy; download is proxy to client. The current hour is incomplete. Gaps mean no samples were recorded. The graph refreshes every 30 seconds.</p>
+    <p class="small text-body-secondary">Hourly authenticated V2Ray usage (UTC), not gateway throughput. Upload is client to proxy; download is proxy to client. The current hour is incomplete. Gaps mean no samples were recorded. The graph refreshes every 30 seconds.
+      {!connectionId && ' The thick line is the total across all subscriptions; click a legend entry to hide or show a line.'}</p>
     {loading && <p role="status">Loading traffic history...</p>}
     {error && <div class="alert alert-danger" role="alert">{error} <button class="btn btn-sm btn-outline-danger" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
     {history?.coreStats?.status === 'error' && <div class="alert alert-warning" role="status">{history.coreStats.error}</div>}
     {history && (hasData ? <>
-      <TrafficPlot history={history} name={name} />
+      <TrafficPlot history={history} lines={lines} name={name} />
       <details class="mt-2">
         <summary>View hourly values</summary>
         <div class="table-responsive mt-2"><table class="table table-striped align-middle">
-          <thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Upload</th><th scope="col">Download</th></tr></thead>
-          <tbody>{history.points.map(point => <tr key={point.timestamp}>
+          <thead><tr><th scope="col">Hour (UTC)</th>
+            {lines.map((line, index) => <th scope="col" key={index}>{line.label}</th>)}</tr></thead>
+          <tbody>{history.points.map((point, hour) => <tr key={point.timestamp}>
             <th scope="row"><time dateTime={new Date(point.timestamp).toISOString()}>{pointTime(point)}</time></th>
-            <td title={`${point.uploadBytes} bytes`}>{point.recorded ? formatBytes(point.uploadBytes) : 'No samples'}</td>
-            <td title={`${point.downloadBytes} bytes`}>{point.recorded ? formatBytes(point.downloadBytes) : 'No samples'}</td>
+            {lines.map((line, index) => <td key={index} title={line.values[hour] == null ? undefined : `${line.values[hour]} bytes`}>
+              {line.values[hour] == null ? 'No samples' : formatBytes(line.values[hour])}
+            </td>)}
           </tr>)}</tbody>
         </table></div>
       </details>

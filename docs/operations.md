@@ -485,13 +485,19 @@ traffic totals and previous activity remain visible when no tunnels are open:
   stable internal subscription identifier. Byte totals are decimal strings in the API
   to preserve 64-bit precision.
 
-The administrator-only **Status** page offers a subscription selector for hourly
-usage; each **Subscriptions** card also offers **Show hourly traffic graph**.
-`GET /api/connections/:id/traffic-history?range=30d` returns `range`, `start`,
-`end`, `points`, and `coreStats`. The ranges are `30d` (default), `7d`, and `24h`.
+The administrator-only **Status** page defaults to **All subscriptions**, which
+draws a thick total line plus one line per subscription; a **Traffic** selector
+chooses upload, download, or both added together, and clicking a legend entry hides a line.
+The selector also supports individual subscriptions, and each **Subscriptions**
+card offers **Show hourly traffic graph**. Both
+`GET /api/connections/traffic-history?range=30d` (combined) and
+`GET /api/connections/:id/traffic-history?range=30d` (individual) return `range`,
+`start`, `end`, `points`, and `coreStats`. The combined response also includes
+`subscriptions[]` with `id`, `name`, and hour-aligned `uploadBytes`/`downloadBytes`
+arrays (decimal strings, or null for hours without samples). The ranges are `30d` (default), `7d`, and `24h`.
 Each point has `timestamp` (UTC hour start in milliseconds), decimal-string
-`uploadBytes`/`downloadBytes`, and `recorded` (false when no successful sample
-was collected in that hour). The current hour is incomplete. The graph refreshes
+`uploadBytes`/`downloadBytes`, and `recorded` (false when none of the selected
+subscriptions had a sample in that hour). The current hour is incomplete. The graph refreshes
 every 30 seconds while visible; an expandable table gives exact hourly values.
 Traffic is attributed to the UTC hour in which a counter increase was sampled.
 After downtime, an increase is assigned to the hour of the next successful sample;

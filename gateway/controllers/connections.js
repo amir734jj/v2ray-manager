@@ -20,6 +20,10 @@ export function createConnectionsController({ tunnels, auth }) {
     if (!tunnels) throw createError(503, 'Tunnel management is unavailable');
     response.json(await tunnels.profiles(request.params.id));
   });
+  router.get('/api/connections/traffic-history', auth.requireUser, auth.requireAdmin, async (request, response) => {
+    if (!tunnels) throw createError(503, 'Tunnel management is unavailable');
+    response.json(await tunnels.trafficHistory(undefined, request.query.range));
+  });
   router.get('/api/connections/:id/traffic-history', auth.requireUser, auth.requireAdmin, async (request, response) => {
     if (!tunnels) throw createError(503, 'Tunnel management is unavailable');
     response.json(await tunnels.trafficHistory(request.params.id, request.query.range));

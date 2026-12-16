@@ -79,18 +79,20 @@ function OnlineSubscriptions({ resource }) {
 function SubscriptionUsage({ resource }) {
   const [selected, setSelected] = useState('');
   const connections = resource.data?.connections ?? [];
-  const connection = connections.find(item => item.id === selected) ?? connections[0];
+  const connection = connections.find(item => item.id === selected);
   return <section class="mb-4" aria-labelledby="subscription-usage">
     <h2 class="h4" id="subscription-usage">Subscription hourly usage</h2>
     {resource.error && <div class="alert alert-danger" role="alert">Subscription list: {resource.error}</div>}
     {resource.loading && <p role="status">Loading subscriptions...</p>}
-    {resource.data && (connection ? <>
+    {resource.data && (connections.length ? <>
       <label class="form-label" for="traffic-subscription">Subscription</label>
-      <select id="traffic-subscription" class="form-select w-auto" value={connection.id}
+      <select id="traffic-subscription" class="form-select w-auto" value={connection?.id ?? ''}
         onChange={event => setSelected(event.currentTarget.value)}>
+        <option value="">All subscriptions</option>
         {connections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <SubscriptionTrafficHistory key={connection.id} connectionId={connection.id} name={connection.name} />
+      <SubscriptionTrafficHistory key={connection?.id ?? ''} connectionId={connection?.id}
+        name={connection?.name ?? 'all subscriptions'} />
     </> : <p class="text-body-secondary">No subscriptions available.</p>)}
   </section>;
 }

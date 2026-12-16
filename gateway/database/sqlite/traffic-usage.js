@@ -213,24 +213,47 @@ export async function createTrafficUsage(database, clock = Date.now) {
         return { ...current, connections };
       }, transaction => Hourly.destroy({ where: { connectionId: id }, transaction }));
     },
-    async history(id, range = '30d') {
+    async history(ids, range = '30d', { breakdown = false } = {}) {
       if (typeof range !== 'string' || !Object.hasOwn(ranges, range)) throw createError(400, 'Invalid subscription traffic history range');
       const hours = ranges[range];
       const end = hourOf(clock()) + HOUR_MS;
       const start = end - hours * HOUR_MS;
       const rows = await Hourly.findAll({
-        where: { connectionId: id, hour: { [Op.gte]: start, [Op.lt]: end } },
-        order: [['hour', 'ASC']], raw: true,
+        attributes: ['connectionId', 'hour', 'uploadBytes', 'downloadBytes'],
+        where: { connectionId: { [Op.in]: ids }, hour: { [Op.gte]: start, [Op.lt]: end } },
+        raw: true,
       });
-      const saved = new Map(rows.map(row => [Number(row.hour), row]));
+      const saved = new Map();
+      const byConnection = new Map();
+      for (const row of rows) {
+        const hour = Number(row.hour);
+        const totals = saved.get(hour) ?? { uploadBytes: 0n, downloadBytes: 0n };
+        totals.uploadBytes += BigInt(row.uploadBytes);
+        totals.downloadBytes += BigInt(row.downloadBytes);
+        saved.set(hour, totals);
+        if (breakdown) {
+          if (!byConnection.has(row.connectionId)) byConnection.set(row.connectionId, new Map());
+          byConnection.get(row.connectionId).set(hour, row);
+        }
+      }
       const points = Array.from({ length: hours }, (_, index) => {
         const timestamp = start + index * HOUR_MS;
         const row = saved.get(timestamp);
         return {
-          timestamp, uploadBytes: row?.uploadBytes ?? '0', downloadBytes: row?.downloadBytes ?? '0', recorded: Boolean(row),
+          timestamp, uploadBytes: row?.uploadBytes.toString() ?? '0',
+          downloadBytes: row?.downloadBytes.toString() ?? '0', recorded: Boolean(row),
         };
       });
-      return { range, start, end, points };
+      if (!breakdown) return { range, start, end, points };
+      const subscriptions = ids.map(id => {
+        const hourly = byConnection.get(id);
+        return {
+          id,
+          uploadBytes: points.map(point => hourly?.get(point.timestamp)?.uploadBytes ?? null),
+          downloadBytes: points.map(point => hourly?.get(point.timestamp)?.downloadBytes ?? null),
+        };
+      });
+      return { range, start, end, points, subscriptions };
     },
   };
 }

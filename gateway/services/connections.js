@@ -466,8 +466,18 @@ export function createConnectionService({ connections, api, host, disconnect, li
     },
     async trafficHistory(id, range) {
       return guarded(async () => {
-        await find(id);
-        return { ...await trafficUsage.history(id, range), coreStats: { ...coreStats } };
+        if (id !== undefined) {
+          await find(id);
+          return { ...await trafficUsage.history([id], range), coreStats: { ...coreStats } };
+        }
+        const rows = await listRows();
+        const names = new Map(lodash.map(rows, row => [row.id, row.name]));
+        const history = await trafficUsage.history(lodash.map(rows, 'id'), range, { breakdown: true });
+        return {
+          ...history,
+          subscriptions: lodash.map(history.subscriptions, item => ({ ...item, name: names.get(item.id) })),
+          coreStats: { ...coreStats },
+        };
       });
     },
     setDestinationRetention(hours) {
