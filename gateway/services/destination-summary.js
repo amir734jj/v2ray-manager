@@ -34,18 +34,19 @@ export function createDestinationSummary({ logger }) {
   }
 
   async function summarize(destinations, retentionHours) {
-    const groups = [...destinations].map(([id, rows]) => [
+    const fullGroups = [...destinations].map(([id, rows]) => [id, rows ?? []]);
+    const signatureGroups = [...destinations].map(([id, rows]) => [
       id,
       (rows ?? []).map(row => String(row.domain ?? '').toLowerCase()).sort(),
     ]);
-    const signature = JSON.stringify([retentionHours, groups.sort((left, right) => left[0].localeCompare(right[0]))]);
+    const signature = JSON.stringify([retentionHours, signatureGroups.sort((left, right) => left[0].localeCompare(right[0]))]);
     if (cache.has(signature)) return cache.get(signature);
     const instance = start();
     const id = ++nextId;
     const result = await new Promise((resolve, reject) => {
       requests.set(id, { resolve, reject });
       try {
-        instance.postMessage({ id, groups, retentionHours });
+        instance.postMessage({ id, groups: fullGroups, retentionHours });
       } catch (error) {
         requests.delete(id);
         reject(error);
