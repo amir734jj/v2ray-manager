@@ -9,6 +9,9 @@ const training = [
   ['advertising', ['mopub', 'doubleclick', 'googlesyndication', 'googleadservices', 'adservice', 'ads']],
   ['finance', ['bourse-trader', 'tradingview', 'binance', 'coinbase', 'paypal']],
   ['cdn and infrastructure', ['cloudflare', 'cloudflareinsights', 'cloudfront', 'akamai', 'akamaihd', 'fastly', 'gstatic']],
+  ['shopping', ['amazon', 'amazonaws', 'ebay', 'aliexpress', 'alibaba', 'shopify', 'etsy']],
+  ['gaming', ['steampowered', 'steamcommunity', 'steamstatic', 'epicgames', 'roblox', 'riotgames', 'battle', 'blizzard']],
+  ['news', ['bbc', 'cnn', 'reuters', 'apnews', 'nytimes', 'guardian', 'irna', 'irib', 'varzesh3']],
 ];
 
 const classifier = new natural.BayesClassifier();
@@ -19,7 +22,33 @@ for (const [category, labels] of training) {
 }
 classifier.train();
 
+const exactCategories = [
+  ['social media', ['facebook.com', 'fbcdn.net', 'instagram.com', 'cdninstagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'snapchat.com', 'reddit.com', 'linkedin.com', 'pinterest.com']],
+  ['video', ['googlevideo.com', 'gvt1.com', 'ytimg.com', 'ggpht.com', 'youtube.com', 'youtu.be', 'netflix.com', 'twitch.tv', 'vimeo.com']],
+  ['messaging', ['whatsapp.com', 'whatsapp.net', 'telegram.org', 'discord.com', 'discord.gg', 'messenger.com', 'signal.org']],
+  ['search', ['google.com', 'google.de', 'googleapis.com', 'bing.com', 'msn.com', 'duckduckgo.com']],
+  ['advertising', ['mopub.com', 'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'googletagmanager.com', 'googletagservices.com', 'ads.twitter.com']],
+  ['finance', ['bourse-trader.ir', 'tradingview.com', 'binance.com', 'coinbase.com', 'paypal.com']],
+  ['cdn and infrastructure', ['cloudflare.com', 'cloudflareinsights.com', 'cloudfront.net', 'akamai.net', 'akamaihd.net', 'fastly.net', 'gstatic.com', 'googleusercontent.com']],
+  ['shopping', ['amazon.com', 'amazonaws.com', 'ebay.com', 'aliexpress.com', 'alibaba.com', 'shopify.com', 'etsy.com']],
+  ['gaming', ['steampowered.com', 'steamcommunity.com', 'steamstatic.com', 'epicgames.com', 'roblox.com', 'riotgames.com', 'battle.net', 'blizzard.com']],
+  ['news', ['bbc.com', 'cnn.com', 'reuters.com', 'apnews.com', 'nytimes.com', 'theguardian.com', 'irna.ir', 'irib.ir', 'varzesh3.com']],
+];
+
+function exactCategory(domain) {
+  for (const [category, suffixes] of exactCategories) {
+    for (const suffix of suffixes) {
+      if (domain === suffix || domain.endsWith(`.${suffix}`)) return category;
+    }
+  }
+  return null;
+}
+
 function classify(domain) {
+  const root = registrableDomain(domain);
+  const exact = exactCategory(root) ?? exactCategory(domain);
+  if (exact) return { category: exact, service: root };
+
   const labels = domain.split(/[^a-z0-9]+/).filter(label => label && !['com', 'net', 'org', 'io', 'ir', 'co', 'de', 'tech', 'tv', 'gg'].includes(label));
   const document = labels.join(' ');
   const classifications = classifier.getClassifications(document);
