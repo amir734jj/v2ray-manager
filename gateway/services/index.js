@@ -3,6 +3,7 @@ export * from './auth.js';
 export * from './blocklist.js';
 export * from './connections.js';
 export * from './config.js';
+export * from './destination-summary.js';
 export * from './events.js';
 export * from './errors.js';
 export * from './ip-details.js';

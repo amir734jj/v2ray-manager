@@ -6,6 +6,7 @@ import { publicConnection } from '../database/postgres/tunnel-connections.js';
 import { parseTunnelPath } from '../proxy/paths.js';
 import { isIpLimitReached } from '../proxy/sockets.js';
 import { createDestinationMonitor } from './destinations.js';
+import { createDestinationSummary } from './destination-summary.js';
 import { TRAFFIC_WORKER_MESSAGE } from '../database/sqlite/traffic-usage-messages.js';
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -68,6 +69,7 @@ export function subscriptionContent(connection, host, client = '') {
 
 export function createConnectionService({ connections, api, host, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
   validateHost(host);
+  const destinationSummary = createDestinationSummary({ logger });
   let queue = Promise.resolve();
   let stopping = false;
   let timer;
@@ -117,7 +119,8 @@ export function createConnectionService({ connections, api, host, disconnect, li
     request.promise = (async () => {
       const rows = await listRows();
       const recentDestinations = await destinations.listMany(lodash.map(rows, 'id'));
-      const value = { rows, recentDestinations };
+      const destinationSummaries = await destinationSummary.summarize(recentDestinations, destinations.getRetentionHours());
+      const value = { rows, recentDestinations, destinationSummaries };
       if (request.version === listingVersion) listingCache = { value, expiresAt: Date.now() + 5000 };
       return value;
     })();
@@ -408,11 +411,12 @@ export function createConnectionService({ connections, api, host, disconnect, li
       await Promise.all([queue, statsQueue, pendingActivity, pendingDestinations]);
       await destinationMonitor.flush();
       await collectActivity();
+      await destinationSummary.close();
       api.close();
     },
     async list() {
       return guarded(async () => {
-        const { rows, recentDestinations } = await databaseListing();
+        const { rows, recentDestinations, destinationSummaries } = await databaseListing();
         return {
           connections: lodash.map(rows, row => {
             const connectedIps = listIps(row.id);
@@ -424,6 +428,7 @@ export function createConnectionService({ connections, api, host, disconnect, li
               subscriptionUrl: row.subscriptionToken ? subscriptionUrl(row.subscriptionToken) : null,
               coreTraffic: coreStats.sampledAt === null ? null : coreCounters.get(row.id) ?? { uploadBytes: '0', downloadBytes: '0' },
               recentDestinations: recentDestinations.get(row.id),
+              destinationSummary: destinationSummaries.get(row.id),
             };
           }),
           error: lodash.compact([reconciliationError, activityError]).join(' ') || null,
@@ -442,8 +447,11 @@ export function createConnectionService({ connections, api, host, disconnect, li
       return guarded(async () => {
         const subscriptions = await listRows();
         const names = new Map(lodash.map(subscriptions, row => [row.id, row.name]));
+        const ids = lodash.map(subscriptions, 'id');
+        const recentDestinations = await destinations.listMany(ids);
+        const summaries = await destinationSummary.summarize(recentDestinations, destinations.getRetentionHours());
         const result = await destinations.search({
-          ids: lodash.map(subscriptions, 'id'),
+          ids,
           matchingIds: lodash.map(lodash.filter(subscriptions, row => row.name.toLowerCase().includes(query)), 'id'),
           query,
           after,
@@ -459,6 +467,11 @@ export function createConnectionService({ connections, api, host, disconnect, li
           nextCursor: result.hasMore ? Buffer.from(JSON.stringify([
             Number(last.lastSeen), last.connectionId, last.domain,
           ])).toString('base64url') : null,
+          destinationSummaries: lodash.map([...summaries], ([subscriptionId, summary]) => ({
+            subscriptionId,
+            subscriptionName: names.get(subscriptionId),
+            ...summary,
+          })),
           destinationStats: destinationMonitor.status(),
           destinationRetentionHours: destinations.getRetentionHours(),
         };

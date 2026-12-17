@@ -113,6 +113,22 @@ function DestinationList() {
     {data?.destinationStats?.status === 'loading' && <p role="status">Waiting for the V2Ray destination stream...</p>}
     {loading && <p role="status">Loading destinations...</p>}
     {data && <>
+      {data.destinationSummaries?.length > 0 && <section class="mb-4" aria-label="Subscription activity summaries">
+        <h2 class="h5">Activity summaries</h2>
+        <p class="small text-body-secondary">
+          Classified locally from observed domains in the retained period. This describes domain patterns, not exact usage or guaranteed intent.
+        </p>
+        <div class="d-grid gap-2">
+          {data.destinationSummaries.map(summary => <div class="border rounded p-3" key={summary.subscriptionId}>
+            <div class="fw-semibold text-break">{summary.subscriptionName}</div>
+            <p class="mb-1">{summary.sentence}</p>
+            {summary.categories?.length > 0 && <p class="small text-body-secondary mb-0">
+              {summary.categories.slice(0, 4).map(category => `${category.name} ${category.percentage}%`).join(' | ')}
+              {' '}— {summary.domainCount} domains in {summary.retentionHours} hours
+            </p>}
+          </div>)}
+        </div>
+      </section>}
       <Table headings={['Domain', 'Subscription', 'Last observed']}>
         {data.destinations.map(destination => <tr key={`${destination.subscriptionId}:${destination.domain}`}>
           <th scope="row"><code class="text-break">{destination.domain}</code></th>

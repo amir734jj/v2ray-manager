@@ -16,6 +16,7 @@
     "ipaddr.js": "^2.5.0",
     "lodash": "^4.18.1",
     "lru-cache": "^11.5.3",
+    "natural": "^8.2.6",
     "passport": "^0.7.0",
     "passport-custom": "^1.1.1",
     "passport-local": "^1.0.0",

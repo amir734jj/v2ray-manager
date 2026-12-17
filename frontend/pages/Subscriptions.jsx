@@ -185,6 +185,10 @@ function SubscriptionList() {
             <details class="mt-3">
               <summary class="h6">Recent destinations ({data.destinationRetentionHours} hours)</summary>
               <p class="small text-body-secondary mt-2">Latest 50 observed domains, including background apps; not page URLs or proof of a visit.</p>
+              {connection.destinationSummary?.status === 'ready' && <p class="mb-2">
+                <span class="fw-semibold">Activity summary: </span>
+                {connection.destinationSummary.sentence}
+              </p>}
               {connection.recentDestinations?.length ? <ul class="list-unstyled mb-0"
                 aria-label={`Recent destinations for ${connection.name}`}>
                 {connection.recentDestinations.map(destination => <li key={destination.domain}
