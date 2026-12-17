@@ -5,18 +5,17 @@ import 'uplot/dist/uPlot.min.css';
 import { api, errorMessage } from '../api.js';
 
 const ranges = [['30d', 'Last 30 days'], ['7d', 'Last 7 days'], ['24h', 'Last 24 hours'], ['6h', 'Last 6 hours']];
-const tickFont = '12px system-ui';
 const formatBytes = value => prettyBytes(Number(value), { binary: true });
 const metrics = [['both', 'Upload and download'], ['upload', 'Upload'], ['download', 'Download']];
 const palette = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5', '#79dfc1', '#c5b3e6'];
 const downloadDash = [6, 4];
 
-function timeTickValues(plot, values, format) {
+function timeTickValues(plot, values, format, fontFamily) {
   const context = plot.ctx;
   const pixelRatio = uPlot.pxRatio;
   let previousRight = -Infinity;
   context.save();
-  context.font = `${12 * pixelRatio}px system-ui`;
+  context.font = `${12 * pixelRatio}px ${fontFamily}`;
   const labels = values.map(value => {
     const label = format.format(value * 1000);
     const position = plot.valToPos(value, 'x', true);
@@ -94,7 +93,10 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
   }
 
   useEffect(() => {
-    const color = getComputedStyle(container.current).getPropertyValue('--bs-body-color').trim() || '#adb5bd';
+    const styles = getComputedStyle(container.current);
+    const color = styles.getPropertyValue('--bs-body-color').trim() || '#adb5bd';
+    const fontFamily = styles.fontFamily || 'system-ui';
+    const tickFont = `12px ${fontFamily}`;
     const plot = new uPlot({
       width: Math.max(1, container.current.clientWidth),
       height: 230,
@@ -102,8 +104,8 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
       scales: { x: { time: true, min: history.start / 1000, max: history.end / 1000 }, y: { range: [0, 1] } },
       axes: [
         { stroke: color, font: tickFont, space: 120, grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
-          values: (plot, values) => timeTickValues(plot, values, currentTimeDisplay.current.ticks) },
-        { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 85,
+          values: (plot, values) => timeTickValues(plot, values, currentTimeDisplay.current.ticks, fontFamily) },
+        { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 85,
           values: (_plot, values) => values.map(formatBytes) },
       ],
       series: [
