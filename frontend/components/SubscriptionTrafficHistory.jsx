@@ -95,7 +95,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
   useEffect(() => {
     const styles = getComputedStyle(container.current);
     const color = styles.getPropertyValue('--bs-body-color').trim() || '#adb5bd';
-    const fontFamily = styles.fontFamily || 'system-ui';
+    const fontFamily = styles.fontFamily;
     const tickFont = `12px ${fontFamily}`;
     const plot = new uPlot({
       width: Math.max(1, container.current.clientWidth),
