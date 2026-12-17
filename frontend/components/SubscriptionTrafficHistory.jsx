@@ -5,25 +5,20 @@ import 'uplot/dist/uPlot.min.css';
 import { api, errorMessage } from '../api.js';
 
 const ranges = [['30d', 'Last 30 days'], ['7d', 'Last 7 days'], ['24h', 'Last 24 hours'], ['6h', 'Last 6 hours']];
-const tickFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 const tickFont = '12px system-ui';
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
-});
 const formatBytes = value => prettyBytes(Number(value), { binary: true });
-const pointTime = point => `${timeFormat.format(point.timestamp)} UTC`;
 const metrics = [['both', 'Upload and download'], ['upload', 'Upload'], ['download', 'Download']];
 const palette = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5', '#79dfc1', '#c5b3e6'];
 const downloadDash = [6, 4];
 
-function timeTickValues(plot, values) {
+function timeTickValues(plot, values, format) {
   const context = plot.ctx;
   const pixelRatio = uPlot.pxRatio;
   let previousRight = -Infinity;
   context.save();
   context.font = `${12 * pixelRatio}px system-ui`;
   const labels = values.map(value => {
-    const label = tickFormat.format(value * 1000);
+    const label = format.format(value * 1000);
     const position = plot.valToPos(value, 'x', true);
     const halfWidth = context.measureText(label).width / 2;
     const left = position - halfWidth;
@@ -71,9 +66,10 @@ function isolatedSamples(plot, seriesIndex) {
   return indices.length ? indices : null;
 }
 
-function TrafficPlot({ history, lines, name }) {
+function TrafficPlot({ history, lines, name, timeDisplay }) {
   const container = useRef(null);
   const chart = useRef(null);
+  const currentTimeDisplay = useRef(timeDisplay);
   const signature = JSON.stringify(lines.map(line => [line.label, line.color, line.dash]));
   const groups = useMemo(() => legendGroups(lines), [lines]);
   const grouped = groups.length > 0;
@@ -106,12 +102,12 @@ function TrafficPlot({ history, lines, name }) {
       scales: { x: { time: true, min: history.start / 1000, max: history.end / 1000 }, y: { range: [0, 1] } },
       axes: [
         { stroke: color, font: tickFont, space: 120, grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
-          values: timeTickValues },
+          values: (plot, values) => timeTickValues(plot, values, currentTimeDisplay.current.ticks) },
         { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 85,
           values: (_plot, values) => values.map(formatBytes) },
       ],
       series: [
-        { label: 'Time (UTC)', value: (_plot, value) => value == null ? '—' : `${timeFormat.format(value * 1000)} UTC` },
+        { label: 'Time', value: (_plot, value) => value == null ? '—' : currentTimeDisplay.current.format(value * 1000) },
         ...lines.map(line => ({ label: line.label, stroke: line.color, width: 2, dash: line.dash, spanGaps: true,
           show: !line.group || !hiddenRef.current.has(line.group.key),
           points: { show: false, filter: isolatedSamples, fill: line.color, size: 6 },
@@ -143,12 +139,20 @@ function TrafficPlot({ history, lines, name }) {
     plot.setScale('y', { min: 0, max: maximum || 1 });
   }, [history, lines]);
 
+  useEffect(() => {
+    if (currentTimeDisplay.current === timeDisplay) return;
+    currentTimeDisplay.current = timeDisplay;
+    const plot = chart.current;
+    plot.redraw(false, true);
+    if (plot.legend.show) plot.setLegend({});
+  }, [timeDisplay]);
+
   const cursorPoint = cursorIndex == null ? null : history.points[cursorIndex];
   return <>
     <div ref={container} role="img" aria-label={`Traffic history for ${name}; exact values are available in the table below`} />
     {grouped && <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 small mt-2" aria-label="Chart legend">
       <span class="text-body-secondary">
-        {cursorPoint ? pointTime(cursorPoint) : 'Solid line: upload. Dashed line: download.'}
+        {cursorPoint ? timeDisplay.format(cursorPoint.timestamp) : 'Solid line: upload. Dashed line: download.'}
       </span>
       {groups.map(group => <button type="button" key={group.key} aria-pressed={!hidden.has(group.key)}
         class="btn btn-link btn-sm p-0 text-body text-decoration-none" style={{ opacity: hidden.has(group.key) ? 0.4 : 1 }}
@@ -164,7 +168,7 @@ function TrafficPlot({ history, lines, name }) {
   </>;
 }
 
-export default function SubscriptionTrafficHistory({ connectionId, name }) {
+export default function SubscriptionTrafficHistory({ connectionId, name, timeZone = 'UTC' }) {
   const [range, setRange] = useState('6h');
   const [metric, setMetric] = useState('both');
   const [history, setHistory] = useState(null);
@@ -211,6 +215,12 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
     };
   }, [connectionId, range, retry]);
 
+  const timeDisplay = useMemo(() => {
+    const label = timeZone === 'Asia/Tehran' ? 'Iran time' : 'UTC';
+    const ticks = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone });
+    const points = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone });
+    return { label, ticks, format: timestamp => `${points.format(timestamp)} ${label}` };
+  }, [timeZone]);
   const lines = useMemo(() => history ? linesFor(history, metric) : [], [history, metric]);
   const hasData = lines.some(line => line.values.some(value => value != null));
   const rangeId = `traffic-range-${connectionId ?? 'all'}`;
@@ -229,20 +239,20 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
         </select>
       </>}
     </div>
-    <p class="small text-body-secondary">Authenticated V2Ray usage in 10-minute intervals (UTC), not gateway throughput. The current interval is incomplete. Older hourly totals remain at their original timestamps. Lines connect recorded samples across gaps; missing values remain unknown. Recorded intervals with no traffic are zero. The graph refreshes every 30 seconds.
+    <p class="small text-body-secondary">Authenticated V2Ray usage in 10-minute UTC intervals, not gateway throughput. Times are shown in {timeDisplay.label}. The current interval is incomplete. Older hourly totals remain at their original timestamps. Lines connect recorded samples across gaps; missing values remain unknown. Recorded intervals with no traffic are zero. The graph refreshes every 30 seconds.
       {!connectionId && ' Each subscription has solid upload and dashed download lines. Click a legend entry to hide or show it.'}</p>
     {loading && <p role="status">Loading traffic history...</p>}
     {error && <div class="alert alert-danger" role="alert">{error} <button class="btn btn-sm btn-outline-danger" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
     {history?.coreStats?.status === 'error' && <div class="alert alert-warning" role="status">{history.coreStats.error}</div>}
     {history && (hasData ? <>
-      <TrafficPlot history={history} lines={lines} name={name} />
+      <TrafficPlot history={history} lines={lines} name={name} timeDisplay={timeDisplay} />
       <details class="mt-2" open={valuesOpen} onToggle={event => setValuesOpen(event.currentTarget.open)}>
         <summary>View interval values</summary>
         {valuesOpen && <div class="table-responsive mt-2" tabIndex={0} role="region" aria-label="Interval values"><table class="table table-striped align-middle text-nowrap">
-          <thead><tr><th scope="col">Time (UTC)</th>
+          <thead><tr><th scope="col">Time ({timeDisplay.label})</th>
             {lines.map((line, index) => <th scope="col" key={index}>{line.label}</th>)}</tr></thead>
           <tbody>{history.points.map((point, index) => <tr key={point.timestamp}>
-            <th scope="row"><time dateTime={new Date(point.timestamp).toISOString()}>{pointTime(point)}</time></th>
+            <th scope="row"><time dateTime={new Date(point.timestamp).toISOString()}>{timeDisplay.format(point.timestamp)}</time></th>
             {lines.map((line, column) => <td key={column} title={line.values[index] == null ? undefined : `${line.values[index]} bytes`}>
               {line.values[index] == null ? 'No samples' : formatBytes(line.values[index])}
             </td>)}

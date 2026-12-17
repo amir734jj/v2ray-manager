@@ -489,7 +489,10 @@ The administrator-only **Status** page defaults to **All subscriptions**, which
 draws separate upload and download lines for each subscription. The **Traffic**
 selector can show either direction or both, and clicking a legend entry hides a line.
 The selector also supports individual subscriptions, and each **Subscriptions**
-card offers **Show traffic history graph**. Graphs default to the last six hours. Both
+card offers **Show traffic history graph**. Graphs default to the last six hours.
+On **Status**, the **Time zone** selector switches the graph and interval table
+between UTC (the default) and Iran time (`Asia/Tehran`) without changing the
+recorded timestamps. Both
 `GET /api/connections/traffic-history?range=30d` (combined) and
 `GET /api/connections/:id/traffic-history?range=30d` (individual) return `range`,
 `start`, `end`, `points`, and `coreStats`. The combined response also includes

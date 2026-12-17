@@ -78,6 +78,7 @@ function OnlineSubscriptions({ resource }) {
 
 function SubscriptionUsage({ resource }) {
   const [selected, setSelected] = useState('');
+  const [timeZone, setTimeZone] = useState('UTC');
   const connections = resource.data?.connections ?? [];
   const connection = connections.find(item => item.id === selected);
   return <section class="mb-4" aria-labelledby="subscription-usage">
@@ -85,14 +86,26 @@ function SubscriptionUsage({ resource }) {
     {resource.error && <div class="alert alert-danger" role="alert">Subscription list: {resource.error}</div>}
     {resource.loading && <p role="status">Loading subscriptions...</p>}
     {resource.data && (connections.length ? <>
-      <label class="form-label" for="traffic-subscription">Subscription</label>
-      <select id="traffic-subscription" class="form-select w-auto" value={connection?.id ?? ''}
-        onChange={event => setSelected(event.currentTarget.value)}>
-        <option value="">All subscriptions</option>
-        {connections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
+      <div class="d-flex flex-wrap gap-2">
+        <div>
+          <label class="form-label" for="traffic-subscription">Subscription</label>
+          <select id="traffic-subscription" class="form-select w-auto" value={connection?.id ?? ''}
+            onChange={event => setSelected(event.currentTarget.value)}>
+            <option value="">All subscriptions</option>
+            {connections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="traffic-time-zone">Time zone</label>
+          <select id="traffic-time-zone" class="form-select w-auto" value={timeZone}
+            onChange={event => setTimeZone(event.currentTarget.value)}>
+            <option value="UTC">UTC</option>
+            <option value="Asia/Tehran">Iran (Tehran)</option>
+          </select>
+        </div>
+      </div>
       <SubscriptionTrafficHistory key={connection?.id ?? ''} connectionId={connection?.id}
-        name={connection?.name ?? 'all subscriptions'} />
+        name={connection?.name ?? 'all subscriptions'} timeZone={timeZone} />
     </> : <p class="text-body-secondary">No subscriptions available.</p>)}
   </section>;
 }
