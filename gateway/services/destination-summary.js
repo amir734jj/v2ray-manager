@@ -34,8 +34,11 @@ export function createDestinationSummary({ logger }) {
   }
 
   async function summarize(destinations, retentionHours) {
-    const groups = [...destinations].map(([id, rows]) => [id, rows ?? []]);
-    const signature = JSON.stringify([retentionHours, groups]);
+    const groups = [...destinations].map(([id, rows]) => [
+      id,
+      (rows ?? []).map(row => String(row.domain ?? '').toLowerCase()).sort(),
+    ]);
+    const signature = JSON.stringify([retentionHours, groups.sort((left, right) => left[0].localeCompare(right[0]))]);
     if (cache.has(signature)) return cache.get(signature);
     const instance = start();
     const id = ++nextId;
