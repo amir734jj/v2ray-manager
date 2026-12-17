@@ -238,7 +238,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name }) {
       <TrafficPlot history={history} lines={lines} name={name} />
       <details class="mt-2" open={valuesOpen} onToggle={event => setValuesOpen(event.currentTarget.open)}>
         <summary>View interval values</summary>
-        {valuesOpen && <div class="table-responsive mt-2"><table class="table table-striped align-middle">
+        {valuesOpen && <div class="table-responsive mt-2" tabIndex={0} role="region" aria-label="Interval values"><table class="table table-striped align-middle text-nowrap">
           <thead><tr><th scope="col">Time (UTC)</th>
             {lines.map((line, index) => <th scope="col" key={index}>{line.label}</th>)}</tr></thead>
           <tbody>{history.points.map((point, index) => <tr key={point.timestamp}>
