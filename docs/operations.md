@@ -132,6 +132,12 @@ the client/proxy HTTP/2 session. Gateway gRPC traffic meters count stream bytes
 (including gRPC framing), not the shared HTTP/2 socket's bytes. Core traffic
 totals and destination history use the same subscription identity.
 
+Completed gRPC responses close their request stream even if the client leaves
+its upload side open. This releases socket counts, subscription activity, and
+concurrent-IP slots without closing other streams on the same HTTP/2 session.
+An idle tunnel with both sides still open remains counted; zero throughput
+alone is not evidence that a client disconnected.
+
 ### Rollout
 
 1. Point `grpc.hesamian.com` at this server. If Cloudflare proxying is enabled,

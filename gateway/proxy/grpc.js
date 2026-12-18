@@ -14,6 +14,9 @@ function reject(stream, status) {
     stream.close(constants.NGHTTP2_INTERNAL_ERROR);
     return;
   }
+  stream.once('finish', () => {
+    if (!stream.closed && !stream.destroyed) stream.close(constants.NGHTTP2_NO_ERROR);
+  });
   stream.respond({
     ':status': 200, 'content-type': 'application/grpc',
     'grpc-status': status === 403 ? '7' : status === 429 ? '8' : status === 404 ? '12' : '14',
@@ -133,7 +136,14 @@ export function createGrpcGateway({
         stream.respond(response, { waitForTrailers: true });
       });
       upstream.on('trailers', value => { trailers = value; });
-      stream.on('wantTrailers', () => stream.sendTrailers(trailers));
+      stream.on('wantTrailers', () => {
+        if (stream.destroyed || stream.closed) return;
+        stream.sendTrailers(trailers);
+        // Node queues trailer submission with setImmediate; close after it.
+        setImmediate(() => {
+          if (!stream.closed && !stream.destroyed) stream.close(constants.NGHTTP2_NO_ERROR);
+        });
+      });
       upstream.on('error', fail);
       upstream.once('close', () => {
         if (!upstream.readableEnded) fail(Object.assign(new Error('gRPC upstream closed early'), {
