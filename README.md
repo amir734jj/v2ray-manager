@@ -249,6 +249,9 @@ For frontend development, run `npm run dev` in another terminal. Keep secure
 cookies enabled in production. The repository uses npm workspaces for the
 frontend, gateway, and generator.
 
+The dashboard and public access-check pages use self-hosted Geist fonts.
+Geist Mono is used for numbers, measurements, and technical values; regular text uses Geist Sans.
+
 ## Offline profile generation
 
 ```bash

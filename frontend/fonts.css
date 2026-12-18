@@ -1,0 +1,16 @@
+@import 'geist/css/sans.css';
+@import 'geist/css/mono.css';
+
+/* Use mono digits in prose without changing the surrounding text. */
+@font-face {
+  font-family: 'Geist Mono Digits';
+  src: url('geist/fonts/geist-mono/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+
+:root {
+  --font-site-sans: 'Geist Mono Digits', var(--font-geist-sans);
+}

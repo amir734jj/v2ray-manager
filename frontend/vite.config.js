@@ -13,6 +13,17 @@ export default defineConfig({
     outDir: fileURLToPath(new URL('../gateway/public', import.meta.url)),
     emptyOutDir: true,
     target: 'es2022',
+    rollupOptions: {
+      input: [
+        fileURLToPath(new URL('./index.html', import.meta.url)),
+        fileURLToPath(new URL('./access-notice.css', import.meta.url)),
+      ],
+      output: {
+        assetFileNames: asset => asset.names.includes('access-notice.css')
+          ? 'assets/access-notice.css'
+          : 'assets/[name]-[hash][extname]',
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

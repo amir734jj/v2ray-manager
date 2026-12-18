@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
-import 'uplot/dist/uPlot.min.css';
 import { api, errorMessage } from '../api.js';
 
 const ranges = [['30d', 'Last 30 days'], ['7d', 'Last 7 days'], ['24h', 'Last 24 hours'], ['6h', 'Last 6 hours']];
@@ -95,7 +94,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
   useEffect(() => {
     const styles = getComputedStyle(container.current);
     const color = styles.getPropertyValue('--bs-body-color').trim() || '#adb5bd';
-    const fontFamily = styles.fontFamily;
+    const fontFamily = styles.getPropertyValue('--font-geist-mono').trim();
     const tickFont = `12px ${fontFamily}`;
     const plot = new uPlot({
       width: Math.max(1, container.current.clientWidth),
@@ -119,6 +118,9 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
       hooks: grouped ? { setCursor: [current => setCursorIndex(current.cursor.idx ?? null)] } : {},
     }, [[], ...lines.map(() => [])], container.current);
     chart.current = plot;
+    document.fonts.ready.then(() => {
+      if (chart.current === plot) plot.redraw(false, true);
+    });
     const observer = new ResizeObserver(entries => {
       const width = Math.floor(entries[0].contentRect.width);
       if (width > 0) plot.setSize({ width, height: 230 });
@@ -154,7 +156,8 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
     <div ref={container} role="img" aria-label={`Traffic history for ${name}; exact values are available in the table below`} />
     {grouped && <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 small mt-2" aria-label="Chart legend">
       <span class="text-body-secondary">
-        {cursorPoint ? timeDisplay.format(cursorPoint.timestamp) : 'Solid line: upload. Dashed line: download.'}
+        {cursorPoint ? <time dateTime={new Date(cursorPoint.timestamp).toISOString()}>{timeDisplay.format(cursorPoint.timestamp)}</time>
+          : 'Solid line: upload. Dashed line: download.'}
       </span>
       {groups.map(group => <button type="button" key={group.key} aria-pressed={!hidden.has(group.key)}
         class="btn btn-link btn-sm p-0 text-body text-decoration-none" style={{ opacity: hidden.has(group.key) ? 0.4 : 1 }}
@@ -162,7 +165,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
         <span aria-hidden="true" style={{ display: 'inline-block', width: '1em', height: '1em', marginRight: '0.35em',
           verticalAlign: '-0.15em', border: `2px solid ${group.color}` }} />
         {group.name}
-        {cursorPoint && group.lines.map(line => <span key={line.direction} class="ms-1 text-body-secondary">
+        {cursorPoint && group.lines.map(line => <span key={line.direction} class="ms-1 font-monospace text-body-secondary">
           {line.direction === 'upload' ? '↑' : '↓'} {line.values[cursorIndex] == null ? '—' : formatBytes(line.values[cursorIndex])}
         </span>)}
       </button>)}
@@ -256,7 +259,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
           <tbody>{history.points.map((point, index) => <tr key={point.timestamp}>
             <th scope="row"><time dateTime={new Date(point.timestamp).toISOString()}>{timeDisplay.format(point.timestamp)}</time></th>
             {lines.map((line, column) => <td key={column} title={line.values[index] == null ? undefined : `${line.values[index]} bytes`}>
-              {line.values[index] == null ? 'No samples' : formatBytes(line.values[index])}
+              {line.values[index] == null ? 'No samples' : <span class="font-monospace">{formatBytes(line.values[index])}</span>}
             </td>)}
           </tr>)}</tbody>
         </table></div>}

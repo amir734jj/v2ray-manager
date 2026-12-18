@@ -1,20 +1,21 @@
 :root {
-  --bs-body-font-family: var(--font-geist-sans);
-  --bs-font-sans-serif: var(--font-geist-sans);
+  --bs-body-font-family: var(--font-site-sans);
+  --bs-font-sans-serif: var(--font-site-sans);
+  --bs-font-monospace: var(--font-geist-mono);
 }
 
-body,
 button,
 input,
 select,
-textarea {
-  font-family: var(--font-geist-sans);
+textarea,
+input::placeholder,
+.uplot {
+  font-family: var(--font-site-sans);
 }
 
-code,
-kbd,
-pre,
-samp {
+time,
+input[type="number"],
+.uplot .u-value {
   font-family: var(--font-geist-mono);
 }
 

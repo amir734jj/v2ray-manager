@@ -5,7 +5,7 @@ import { api, errorMessage } from '../api.js';
 function Download({ label, value, qr, filename, config }) {
   return <div class="border rounded p-3">
     <h4 class="h6">{label}</h4>
-    <input class="form-control mb-2" aria-label={`${label} link`} value={value} readOnly
+    <input class="form-control font-monospace mb-2" aria-label={`${label} link`} value={value} readOnly
       onFocus={event => event.currentTarget.select()} />
     <img src={qr} alt={`${label} QR code`} width="192" height="192" class="d-block mb-2 mw-100" />
     <div class="d-flex flex-wrap gap-2">

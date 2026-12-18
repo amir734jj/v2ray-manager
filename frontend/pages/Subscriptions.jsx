@@ -12,7 +12,7 @@ function Timestamp({ value, empty }) {
 
 function CoreBytes({ value, status }) {
   if (value === null) return status === 'error' ? 'Unavailable' : 'Collecting...';
-  return <span title={`${value} bytes`}>{prettyBytes(Number(value), { binary: true })}</span>;
+  return <span class="font-monospace" title={`${value} bytes`}>{prettyBytes(Number(value), { binary: true })}</span>;
 }
 
 function IpLimitForm({ connection, busy, onSave }) {
@@ -149,7 +149,7 @@ function SubscriptionList() {
             <div class="mb-3">
               <div class="form-label fw-semibold">Private subscription URL</div>
               {connection.subscriptionUrl ? <div class="d-flex flex-column flex-sm-row gap-2">
-                <input id={`subscription-${connection.id}`} class="form-control flex-grow-1" style={{ minWidth: 0 }}
+                <input id={`subscription-${connection.id}`} class="form-control font-monospace flex-grow-1" style={{ minWidth: 0 }}
                   aria-label={`Private subscription URL for ${connection.name}`}
                   value={connection.subscriptionUrl} readOnly onFocus={event => event.currentTarget.select()} />
                 <button class="btn btn-outline-primary flex-shrink-0" onClick={() => copySubscription(connection.subscriptionUrl)}>
@@ -162,8 +162,11 @@ function SubscriptionList() {
                 key={`${connection.subscriptionUrl}:${connection.enabled}:${connection.syncStatus}`} connection={connection} />}
             </div>
             <dl class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3 mb-0">
-              <div class="col"><dt class="small text-body-secondary">Open tunnels</dt><dd class="mb-0">{connection.gateway.openTunnels}</dd></div>
-              <div class="col"><dt class="small text-body-secondary">Active IPs</dt><dd class="mb-0">{connection.activeIps} / {connection.maxConcurrentIps === 0 ? 'unlimited' : connection.maxConcurrentIps}</dd></div>
+              <div class="col"><dt class="small text-body-secondary">Open tunnels</dt><dd class="mb-0 font-monospace">{connection.gateway.openTunnels}</dd></div>
+              <div class="col"><dt class="small text-body-secondary">Active IPs</dt><dd class="mb-0">
+                <span class="font-monospace">{connection.activeIps} / </span>
+                {connection.maxConcurrentIps === 0 ? 'unlimited' : <span class="font-monospace">{connection.maxConcurrentIps}</span>}
+              </dd></div>
               <div class="col"><dt class="small text-body-secondary">Gateway upload</dt><dd class="mb-0"><TrafficRate value={connection.gateway.traffic.uploadBytesPerSecond} /></dd></div>
               <div class="col"><dt class="small text-body-secondary">Gateway download</dt><dd class="mb-0"><TrafficRate value={connection.gateway.traffic.downloadBytesPerSecond} /></dd></div>
               <div class="col"><dt class="small text-body-secondary">Last observed traffic</dt><dd class="mb-0"><Timestamp value={connection.gateway.lastTrafficAt} empty="Not observed" /></dd></div>

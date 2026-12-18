@@ -35,11 +35,11 @@ export default function BlockedIps({ user }) {
         change('/api/blocklist/block', new FormData(event.currentTarget).get('ip'));
       }}>
         <div class="col-auto"><label class="visually-hidden" for="block-ip">IP address</label>
-          <input class="form-control" id="block-ip" name="ip" placeholder="IPv4 or IPv6 address" required maxLength={45} /></div>
+          <input class="form-control font-monospace" id="block-ip" name="ip" placeholder="IPv4 or IPv6 address" required maxLength={45} /></div>
         <div class="col-auto"><button class="btn btn-danger" disabled={busy}>Block IP</button></div>
       </form>}
       <Table headings={['IP address', ...(user.admin ? ['Action'] : [])]}>
-        {status.blockedIPs.map(ip => <tr key={ip}><th scope="row">{ip}</th>
+        {status.blockedIPs.map(ip => <tr key={ip}><th scope="row" class="font-monospace">{ip}</th>
           {user.admin && <td><button class="btn btn-sm btn-outline-success" disabled={busy}
             onClick={() => change('/api/blocklist/unblock', ip)}>Unblock IP</button></td>}
         </tr>)}

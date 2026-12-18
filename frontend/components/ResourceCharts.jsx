@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
-import 'uplot/dist/uPlot.min.css';
 import { api, errorMessage } from '../api.js';
 
 const ranges = [
@@ -33,15 +32,17 @@ function ResourcePlot({ metric, series, history }) {
   const bounds = useRef(null);
 
   useEffect(() => {
-    const color = getComputedStyle(container.current).getPropertyValue('--bs-body-color').trim() || '#adb5bd';
+    const styles = getComputedStyle(container.current);
+    const color = styles.getPropertyValue('--bs-body-color').trim() || '#adb5bd';
+    const tickFont = `12px ${styles.getPropertyValue('--font-geist-mono').trim()}`;
     const plot = new uPlot({
       width: Math.max(1, container.current.clientWidth),
       height: 190,
       tzDate: timestamp => new Date(timestamp * 1000),
       scales: { x: { time: true } },
       axes: [
-        { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' } },
-        { stroke: color, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 90,
+        { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' } },
+        { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 90,
           values: (_plot, values) => values.map(metric.format) },
       ],
       series: [
@@ -52,6 +53,9 @@ function ResourcePlot({ metric, series, history }) {
       ],
     }, plotData(series.points), container.current);
     chart.current = plot;
+    document.fonts.ready.then(() => {
+      if (chart.current === plot) plot.redraw(false, true);
+    });
     const observer = new ResizeObserver(entries => {
       const width = Math.floor(entries[0].contentRect.width);
       if (width > 0) plot.setSize({ width, height: 190 });
@@ -99,7 +103,8 @@ function ResourceChart({ metric, history }) {
 
   return <div class="col-12 col-lg-6"><div class="card h-100"><div class="card-body">
     <h3 class="h6">{metric.label}</h3>
-    <p class="small text-body-secondary mb-1">Lowest: {metric.format(series.min)} · Highest: {metric.format(series.max)}</p>
+    <p class="small text-body-secondary mb-1">Lowest: <span class="font-monospace">{metric.format(series.min)}</span>
+      {' '}· Highest: <span class="font-monospace">{metric.format(series.max)}</span></p>
     <ResourcePlot metric={metric} series={series} history={history} />
   </div></div></div>;
 }

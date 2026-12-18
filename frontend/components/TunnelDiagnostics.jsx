@@ -17,7 +17,7 @@ function Timestamp({ value }) {
 }
 
 function Bytes({ value }) {
-  return value === null ? 'Not observed' : prettyBytes(value, { binary: true });
+  return value === null ? 'Not observed' : <span class="font-monospace">{prettyBytes(value, { binary: true })}</span>;
 }
 
 export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, stale }) {
@@ -85,7 +85,7 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
           {' '}the first observed closing side is evidence, not a definitive root cause.
         </p>
         {diagnostics.lastEventLoopDelay && <p class="small">
-          Last observed gateway event-loop delay: <strong>{diagnostics.lastEventLoopDelay.lagMs.toFixed(1)} ms</strong>
+          Last observed gateway event-loop delay: <strong class="font-monospace">{diagnostics.lastEventLoopDelay.lagMs.toFixed(1)} ms</strong>
           {' '}at <Timestamp value={diagnostics.lastEventLoopDelay.observedAt} />.
           {' '}This is a historical observation, not a current health verdict.
         </p>}
@@ -106,26 +106,28 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
         <Table headings={['Observed (UTC)', 'Subscription / IP', 'Protocol', 'Event details']}>
           {events.map((event, index) => <tr key={`${event.connectionId}:${event.type}:${event.observedAt}:${index}`}>
             <td class="small text-nowrap"><Timestamp value={event.observedAt} /></td>
-            <td class="text-break">{event.subscriptionName ?? 'Unassigned attempt'}<div><code>{event.ip ?? 'IP unavailable'}</code></div></td>
-            <td>{event.protocol ?? 'Unknown'}</td>
+            <td class="text-break">{event.subscriptionName ?? 'Unassigned attempt'}<div>{event.ip ? <code>{event.ip}</code> : 'IP unavailable'}</div></td>
+            <td>{event.protocol ? <span class="font-monospace">{event.protocol}</span> : 'Unknown'}</td>
             <td><details>
               <summary><span class={`badge ${event.severity === 'warning' ? 'text-bg-warning' : 'text-bg-secondary'}`}>{eventLabel(event)}</span></summary>
               <dl class="small mt-2 mb-0">
-                <dt>Connection ID</dt><dd class="text-break">{event.connectionId ?? 'Not assigned'}</dd>
-                <dt>Gateway reason</dt><dd>{event.gatewayReason ?? 'Not observed'}</dd>
+                <dt>Connection ID</dt><dd class="text-break">{event.connectionId == null ? 'Not assigned' : <span class="font-monospace">{event.connectionId}</span>}</dd>
+                <dt>Gateway reason</dt><dd>{event.gatewayReason ? <span class="font-monospace">{event.gatewayReason}</span> : 'Not observed'}</dd>
                 <dt>First observed close</dt><dd>{event.firstObservedClose ? `${event.firstObservedClose.side}: ${event.firstObservedClose.event}` : 'Not observed'}</dd>
                 <dt>Socket error</dt><dd>{event.socketError
-                  ? `${event.socketError.side}: ${event.socketError.code}${event.socketError.syscall ? ` (${event.socketError.syscall})` : ''}`
+                  ? <>{event.socketError.side}: <span class="font-monospace">{event.socketError.code}{event.socketError.syscall ? ` (${event.socketError.syscall})` : ''}</span></>
                   : event.hadError ? 'Socket reported an error without a captured code' : 'No socket error captured'}</dd>
                 <dt>Upgrade HTTP status</dt><dd>{event.statusCode ?? 'Not observed'}</dd>
                 <dt>Upstream handshake / tunnel duration</dt><dd>
-                  {event.handshakeMs === null ? 'Not observed' : `${event.handshakeMs.toFixed(1)} ms`}
-                  {' / '}{event.durationMs === null ? 'Not observed' : `${(event.durationMs / 1000).toFixed(1)} s`}
+                  {event.handshakeMs === null ? 'Not observed' : <span class="font-monospace">{event.handshakeMs.toFixed(1)} ms</span>}
+                  {' / '}{event.durationMs === null ? 'Not observed' : <span class="font-monospace">{(event.durationMs / 1000).toFixed(1)} s</span>}
                 </dd>
                 <dt>Socket upload / download</dt><dd><Bytes value={event.uploadBytes} /> / <Bytes value={event.downloadBytes} /></dd>
                 <dt>Upstream socket upload / download</dt><dd><Bytes value={event.upstreamUploadBytes} /> / <Bytes value={event.upstreamDownloadBytes} /></dd>
-                <dt>Immediate peer / upstream</dt><dd class="text-break">{event.socketPeerIp ?? 'Not observed'}
-                  {' / '}{event.upstreamAddress ? `${event.upstreamAddress}:${event.upstreamPort}` : 'Not observed'}</dd>
+                <dt>Immediate peer / upstream</dt><dd class="text-break">
+                  {event.socketPeerIp ? <span class="font-monospace">{event.socketPeerIp}</span> : 'Not observed'}
+                  {' / '}{event.upstreamAddress ? <span class="font-monospace">{event.upstreamAddress}:{event.upstreamPort}</span> : 'Not observed'}
+                </dd>
                 {event.maxConcurrentIps !== null && <><dt>Observed active IPs / limit</dt><dd>{event.activeIpCount ?? 'Unknown'} / {event.maxConcurrentIps}</dd></>}
               </dl>
             </details></td>

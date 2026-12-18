@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import Table from '../components/Table.jsx';
@@ -123,7 +124,9 @@ function DestinationList() {
             <div class="fw-semibold text-break">{summary.subscriptionName}</div>
             <p class="mb-1">{summary.sentence}</p>
             {summary.categories?.length > 0 && <p class="small text-body-secondary mb-0">
-              {summary.categories.slice(0, 4).map(category => `${category.name} ${category.percentage}%`).join(' | ')}
+              {summary.categories.slice(0, 4).map((category, index) => <Fragment key={category.name}>
+                {index > 0 && ' | '}{category.name} <span class="font-monospace">{category.percentage}%</span>
+              </Fragment>)}
               {' '}— {summary.domainCount} domains in {summary.retentionHours} hours
             </p>}
           </div>)}

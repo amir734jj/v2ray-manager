@@ -14,9 +14,9 @@ function Counters({ rows, countries = false }) {
   const visibleRows = rows.filter(row => row.active !== 0 || row.total !== 0 || row.errors !== 0);
   return <Table headings={[countries ? 'Country' : 'Protocol', countries ? 'Code' : 'Transport', 'Open client sockets', 'Connection attempts', 'Proxy failures']}>
     {visibleRows.map(row => <tr key={countries ? row.code : `${row.protocol}-${row.transport}`}>
-      <th scope="row">{countries ? row.name : row.protocol}</th>
-      <td>{countries ? row.code : row.transport.toUpperCase()}</td>
-      <td>{row.active}</td><td>{row.total}</td><td>{row.errors}</td>
+      <th scope="row" class={countries ? undefined : 'font-monospace'}>{countries ? row.name : row.protocol}</th>
+      <td class="font-monospace">{countries ? row.code : row.transport.toUpperCase()}</td>
+      <td class="font-monospace">{row.active}</td><td class="font-monospace">{row.total}</td><td class="font-monospace">{row.errors}</td>
     </tr>)}
     {!visibleRows.length && <tr><td colSpan={5}>No connections yet.</td></tr>}
   </Table>;
@@ -62,7 +62,7 @@ function OnlineSubscriptions({ resource }) {
           {error ? 'Unknown (stale)' : 'Online'}
         </span></td>
         <td>{connection.connectedIps.map(ip => <div key={ip}><code class="text-break">{ip}</code></div>)}</td>
-        <td>{connection.gateway.openTunnels}</td>
+        <td class="font-monospace">{connection.gateway.openTunnels}</td>
         <td class="text-nowrap"><Rate value={connection.gateway.traffic.uploadBytesPerSecond} /></td>
         <td class="text-nowrap"><Rate value={connection.gateway.traffic.downloadBytesPerSecond} /></td>
         <td>{connection.gateway.connectedSince
@@ -122,7 +122,7 @@ function SubscriptionNames({ connections, resource }) {
 }
 
 function ConnectionType({ protocol, transport }) {
-  return <span class="text-nowrap">{protocol.toUpperCase()} / {transport === 'grpc' ? 'gRPC' : transport.toUpperCase()}</span>;
+  return <span class="font-monospace text-nowrap">{protocol.toUpperCase()} / {transport === 'grpc' ? 'gRPC' : transport.toUpperCase()}</span>;
 }
 
 function StatusContent({ user, subscriptionResource }) {
@@ -166,7 +166,7 @@ function StatusContent({ user, subscriptionResource }) {
       <section class="row g-3 my-4" aria-label="Connection totals">
         {[['Open client sockets', status.totals.active], ['Connection attempts', status.totals.total], ['Proxy failures', status.totals.errors]].map(([label, value]) =>
           <div class="col-12 col-sm-4" key={label}><div class="card h-100"><div class="card-body">
-            <p class="text-body-secondary">{label}</p><strong class="fs-2">{value}</strong>
+            <p class="text-body-secondary">{label}</p><strong class="fs-2 font-monospace">{value}</strong>
           </div></div></div>)}
       </section>
       {user.admin && <>
@@ -185,13 +185,13 @@ function StatusContent({ user, subscriptionResource }) {
       <p class="text-body-secondary">CPU averages the latest sampling interval; 100% is one CPU core and usage can exceed 100%. Memory is for the gateway process only, not the host, container total, or V2Ray.</p>
       <section class="row g-3 mb-4" aria-label="Gateway process resources">
         {[
-          ['CPU usage', status.resources.cpuPercent === null ? 'Collecting...' : `${status.resources.cpuPercent.toFixed(1)}%`],
+          ['CPU usage', status.resources.cpuPercent === null ? null : `${status.resources.cpuPercent.toFixed(1)}%`],
           ['Resident memory (RSS)', prettyBytes(status.resources.memory.rssBytes, { binary: true })],
           ['JavaScript heap used', prettyBytes(status.resources.memory.heapUsedBytes, { binary: true })],
           ['JavaScript heap allocated', prettyBytes(status.resources.memory.heapTotalBytes, { binary: true })],
         ].map(([label, value]) =>
           <div class="col-12 col-sm-6 col-lg-3" key={label}><div class="card h-100"><div class="card-body">
-            <p>{label}</p><strong class="fs-2">{value}</strong>
+            <p>{label}</p><strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>{value ?? 'Collecting...'}</strong>
           </div></div></div>)}
       </section>
       <h2 class="h4">Proxy throughput</h2>
@@ -220,7 +220,7 @@ function StatusContent({ user, subscriptionResource }) {
       <Table className="active-clients-table" headings={['IP address', ...(user.admin ? ['Subscriptions'] : []), 'Location', 'ISP / Network', 'Protocol / Transport', status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets', 'Upload', 'Download', 'Details', ...(user.admin && status.blocklistAvailable ? ['Actions'] : [])]}>
         {status.clientGroups.map(group => <Fragment key={group.ip}>
           <tr>
-            <th scope="row">{group.ip}</th>
+            <th scope="row" class="font-monospace">{group.ip}</th>
             {user.admin && <td><SubscriptionNames connections={subscriptionsByIp.get(group.ip) ?? []}
               resource={subscriptionResource} /></td>}
             <td><IpLocation details={group.ipDetails} countries={group.countries} /></td>
@@ -230,9 +230,9 @@ function StatusContent({ user, subscriptionResource }) {
             <td>{group.protocolTransports.map(type => <div key={`${type.protocol}-${type.transport}`}>
               <ConnectionType {...type} />
             </div>)}</td>
-            <td>{group.active}
+            <td><span class="font-monospace">{group.active}</span>
               {group.traffic.sampledSockets < group.active && <div class="small text-body-secondary">
-                {group.traffic.sampledSockets}/{group.active} sampled
+                <span class="font-monospace">{group.traffic.sampledSockets}/{group.active}</span> sampled
               </div>}
             </td>
             <td class="text-nowrap"><Rate value={group.traffic.uploadBytesPerSecond} /></td>
@@ -250,26 +250,27 @@ function StatusContent({ user, subscriptionResource }) {
             {group.ipDetails?.status === 'ready' && <dl class="row mb-3">
               {[
                 ['Organization', group.ipDetails.organization],
-                ['Timezone', group.ipDetails.timezone],
-                ['Postal code', group.ipDetails.postal],
+                ['Timezone', group.ipDetails.timezone, true],
+                ['Postal code', group.ipDetails.postal, true],
                 ['Approximate coordinates', group.ipDetails.latitude !== null && group.ipDetails.longitude !== null
-                  ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}` : null],
-              ].map(([label, value]) => <Fragment key={label}>
-                <dt class="col-sm-3">{label}</dt><dd class="col-sm-9">{value || 'Unknown'}</dd>
+                  ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}` : null, true],
+              ].map(([label, value, technical]) => <Fragment key={label}>
+                <dt class="col-sm-3">{label}</dt>
+                <dd class={value && technical ? 'col-sm-9 font-monospace' : 'col-sm-9'}>{value || 'Unknown'}</dd>
               </Fragment>)}
             </dl>}
             <Table headings={['Connection ID', ...(user.admin ? ['Subscription'] : []), 'Protocol / Transport', 'Country', 'Upload', 'Download', 'Reported client (User-Agent)', 'Connected since (UTC)', 'Open for (seconds)']}>
               {status.clients.filter(client => client.ip === group.ip).map(client => <tr key={client.connectionId}>
-                <th scope="row" class="text-break">{client.connectionId}</th>
+                <th scope="row" class="font-monospace text-break">{client.connectionId}</th>
                 {user.admin && <td><SubscriptionNames
                   connections={subscriptionsById.has(client.subscriptionId) ? [subscriptionsById.get(client.subscriptionId)] : []}
                   resource={subscriptionResource} /></td>}
                 <td><ConnectionType protocol={client.protocol} transport={client.transport} /></td>
-                <td>{client.countryName} ({client.countryCode})</td>
+                <td>{client.countryName} (<span class="font-monospace">{client.countryCode}</span>)</td>
                 <td class="text-nowrap"><Rate value={client.traffic.uploadBytesPerSecond} /></td>
                 <td class="text-nowrap"><Rate value={client.traffic.downloadBytesPerSecond} /></td>
-                <td class="text-break">{client.userAgent}</td>
-                <td>{client.connectedAt}</td><td>{client.elapsedSeconds}</td>
+                <td class="font-monospace text-break">{client.userAgent}</td>
+                <td><time dateTime={client.connectedAt}>{client.connectedAt}</time></td><td class="font-monospace">{client.elapsedSeconds}</td>
               </tr>)}
             </Table>
           </td></tr>}
@@ -281,7 +282,7 @@ function StatusContent({ user, subscriptionResource }) {
       <p class="text-body-secondary">Uses trusted Cloudflare country data, falling back to IP geolocation. Pending or unavailable lookups appear as Unknown.</p>
       <Counters rows={status.countries} countries />
       <footer class="mt-4 small text-body-secondary">
-        <p>Started {status.startedAt} - Uptime {status.uptimeSeconds}s - <a href="/api/status.json" data-native>JSON snapshot</a></p>
+        <p>Started <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime <span class="font-monospace">{status.uptimeSeconds}s</span> - <a href="/api/status.json" data-native>JSON snapshot</a></p>
         <p>Counts reset on restart. Healthy listeners do not prove authenticated browsing works.</p>
       </footer>
     </>}
