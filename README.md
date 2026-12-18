@@ -11,6 +11,12 @@ The Bun gateway handles VLESS, VMess, Trojan, and Shadowsocks in one process and
 WebSockets directly to V2Ray. It owns authentication, blocking, dashboard state,
 and a single PostgreSQL pool capped at two connections.
 
+VLESS, VMess, Trojan, and Shadowsocks over gRPC + TLS are also available on
+`grpc.hesamian.com`. They pass through
+the **same gateway process**, on a separate internal HTTP/2 listener; WebSocket
+domains and profiles continue to use port 53217 unchanged. See
+[gRPC deployment](./docs/operations.md#grpc-alongside-websocket) before deploying.
+
 ## Deploy
 
 1. Deploy [docker-compose.yaml](./docker-compose.yaml) in Coolify with:
@@ -51,10 +57,17 @@ creating or activating dashboard accounts. **Users** manages dashboard access
 only. Each subscription has its own credentials, URL, controls, and traffic
 statistics across VLESS, VMess, Trojan, and Shadowsocks.
 
-Each subscription response sorts links alphabetically by URL scheme without
-changing existing credentials or connection settings.
+Each subscription response sorts WebSocket links alphabetically by URL scheme
+and appends four matching gRPC options when `V2RAY_GRPC_HOST` is configured, without
+changing existing credentials, subscription URLs, or WebSocket connection settings.
 VMess keeps its original embedded `vmess-ws` name and
 has no URL fragment.
+
+With gRPC enabled, refreshing a subscription yields **eight profiles**: four existing WebSocket
+profiles and four gRPC profiles. Shadowsocks gRPC is a native `v2rayn://` profile
+for current v2rayNG/v2rayN; clients without native-profile support can use the
+individual JSON download. It cannot be represented by a portable `ss://`
+plugin link. WebSocket Shadowsocks encoding remains unchanged.
 
 After deploying the update, refresh existing subscription URLs to receive the
 additional Shadowsocks profile; existing VLESS, VMess, and Trojan profiles remain
@@ -83,7 +96,7 @@ Deleting a subscription requires confirmation, closes its tunnels, and permanent
 removes its credentials and URL without affecting other subscriptions.
 Set a **Concurrent IP limit** when creating a subscription or edit it later.
 `0` means unlimited (the default for new and existing subscriptions). The limit
-counts active public IPs across all four protocols, not physical devices.
+counts active public IPs across all four protocols and both transports, not physical devices.
 New IPs are rejected at the limit; existing IPs can keep opening tunnels.
 Lowering the limit does not disconnect existing IPs. Devices sharing a public
 IP count together, and one device can use more than one IP.

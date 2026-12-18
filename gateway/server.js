@@ -14,6 +14,9 @@ const logger = createGatewayLogger();
 const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit('status') });
 
 const listenPort = parsePort(process.env.GATEWAY_PORT ?? '53217', 'GATEWAY_PORT');
+const grpcHost = process.env.V2RAY_GRPC_HOST || undefined;
+const grpcPort = parsePort(process.env.GATEWAY_GRPC_PORT ?? '53222', 'GATEWAY_GRPC_PORT');
+if (grpcHost && grpcPort === listenPort) throw new Error('GATEWAY_GRPC_PORT must differ from GATEWAY_PORT');
 const upstreamHost = process.env.V2RAY_UPSTREAM_HOST ?? 'v2ray';
 const trustCloudflareHeaders = process.env.GATEWAY_TRUST_CLOUDFLARE_HEADERS ?? 'auto';
 if (!['auto', 'true', 'false'].includes(trustCloudflareHeaders)) {
@@ -41,6 +44,7 @@ let gatewayProxy;
 let proxyDiscovery;
 let tunnels;
 let server;
+let grpcServer;
 try {
   proxyDiscovery = await discoverTrustedProxies(logger);
   gatewayProxy = createGatewayProxy({
@@ -63,6 +67,7 @@ try {
     connections,
     api: createV2rayApi(process.env.V2RAY_API_ADDRESS ?? `${upstreamHost}:10085`),
     host: process.env.V2RAY_HOST,
+    grpcHost,
     logger,
     onChange: () => gatewayEvents.emit('connections'),
     disconnect: gatewayProxy.disconnectTunnel,
@@ -102,6 +107,13 @@ function serverError(error) {
   shutdown();
 }
 server.on('error', serverError);
+if (grpcHost) {
+  grpcServer = gatewayProxy.createGrpcServer({ tunnels });
+  grpcServer.on('error', serverError);
+  grpcServer.listen(grpcPort, '0.0.0.0', () => {
+    logger.info({ transport: 'grpc', port: grpcPort }, `gRPC gateway listening on port ${grpcPort}`);
+  });
+}
 
 server.listen(listenPort, '0.0.0.0', () => {
   logger.info({ transport: 'ws', port: listenPort }, `WebSocket gateway listening on port ${listenPort}`);
@@ -112,15 +124,14 @@ async function shutdown() {
   shuttingDown = true;
   proxyDiscovery?.close();
   gatewayProxy?.stop();
-  if (server) {
-    await new Promise(resolve => server.close(error => {
+  await Promise.all([server, grpcServer].filter(Boolean).map(listener =>
+    new Promise(resolve => listener.close(error => {
       if (error) {
         logger.error({ err: error }, 'Gateway shutdown error');
         process.exitCode = 1;
       }
       resolve();
-    }));
-  }
+    }))));
   gatewayProxy?.close();
   await stopResourceRecording();
   try {

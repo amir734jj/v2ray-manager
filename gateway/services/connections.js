@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createClientConfigs, createConnectionUrls, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
+import { createClientConfigs, createConnectionUrls, createGrpcProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
 import { publicConnection } from '../database/postgres/tunnel-connections.js';
 import { parseTunnelPath } from '../proxy/paths.js';
 import { isIpLimitReached } from '../proxy/sockets.js';
@@ -59,16 +59,24 @@ function subscriptionConfig(connection) {
   };
 }
 
-function subscriptionLinks(connection, host, client = '') {
-  return lodash.sortBy(lodash.values(createConnectionUrls(subscriptionConfig(connection), host, { client })));
+function subscriptionProfiles(connection, host, client = '', grpcHost) {
+  const urls = createConnectionUrls(subscriptionConfig(connection), host, { client });
+  const profiles = lodash.sortBy(Object.entries(urls).map(([key, link]) => ({ key, link })), 'link');
+  if (grpcHost) {
+    for (const [protocol, profile] of Object.entries(createGrpcProfiles(connection, grpcHost))) {
+      profiles.push({ key: `${protocol}-grpc`, link: profile.link });
+    }
+  }
+  return profiles;
 }
 
-export function subscriptionContent(connection, host, client = '') {
-  return Buffer.from(subscriptionLinks(connection, host, client).join('\n') + '\n').toString('base64');
+export function subscriptionContent(connection, host, client = '', grpcHost) {
+  return Buffer.from(lodash.map(subscriptionProfiles(connection, host, client, grpcHost), 'link').join('\n') + '\n').toString('base64');
 }
 
-export function createConnectionService({ connections, api, host, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
+export function createConnectionService({ connections, api, host, grpcHost, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
   validateHost(host);
+  if (grpcHost) validateHost(grpcHost);
   const destinationSummary = createDestinationSummary({ logger });
   let queue = Promise.resolve();
   let stopping = false;
@@ -88,10 +96,13 @@ export function createConnectionService({ connections, api, host, disconnect, li
   let coreCounters = new Map();
   const blocked = new Set();
   const appliedCredentials = new Map();
+  const grpcCredentials = new Map();
+  const grpcErrors = new Set();
   const authorizations = new Map();
   const authorizationCredentials = new Map();
   let authorizationReady = false;
   let shadowsocksPrepared = false;
+  let grpcShadowsocksPrepared = false;
   let listingCache = null;
   let pendingListing = null;
   let listingVersion = 0;
@@ -226,16 +237,56 @@ export function createConnectionService({ connections, api, host, disconnect, li
       onChange();
       throw createError(503, message);
     }
+    if (grpcHost) {
+      for (const protocol of protocols) {
+        const key = `${protocol}:${row.id}`;
+        try {
+          if (protocol === 'shadowsocks' && !grpcShadowsocksPrepared) {
+            throw createError(503, 'gRPC Shadowsocks listeners are awaiting cleanup');
+          }
+          if (grpcCredentials.get(key) !== row.credential || !row.enabled) await api.removeGrpc(protocol, row);
+          if (row.enabled) {
+            await api.addGrpc(protocol, row);
+            grpcCredentials.set(key, row.credential);
+          } else {
+            grpcCredentials.delete(key);
+          }
+          grpcErrors.delete(key);
+        } catch (error) {
+          grpcCredentials.delete(key);
+          grpcErrors.add(key);
+          disconnect(row.id, 'grpc_sync_failed', 'grpc', protocol);
+          logger.error({
+            connectionId: row.id, protocol, errorName: error.name, errorCode: error.original?.code ?? error.code,
+          }, 'gRPC credential synchronization failed; WebSocket access is unaffected');
+          onChange();
+        }
+      }
+    }
   }
 
   async function reconcile() {
     const rows = await connections.all();
     if (!Array.isArray(rows)) throw new TypeError('Invalid subscription reconciliation rows');
     const desired = new Map(lodash.map(rows, row => [row.id, row]));
+    for (const key of new Set([...grpcCredentials.keys(), ...grpcErrors])) {
+      if (!desired.has(key.split(':')[1])) {
+        grpcCredentials.delete(key);
+        grpcErrors.delete(key);
+      }
+    }
     if (!shadowsocksPrepared) {
       // Clear old listeners before reallocating ports after a gateway-only restart.
       for (const row of rows) await api.remove('shadowsocks', row);
       shadowsocksPrepared = true;
+    }
+    if (grpcHost && !grpcShadowsocksPrepared) {
+      try {
+        for (const row of rows) await api.removeGrpc('shadowsocks', row);
+        grpcShadowsocksPrepared = true;
+      } catch (error) {
+        logger.error({ errorCode: error.code }, 'gRPC Shadowsocks cleanup failed; WebSocket access is unaffected');
+      }
     }
     const probe = rows.find(row => row.enabled && appliedCredentials.get(row.id) === row.credential);
     if (probe) await api.probe(probe);
@@ -431,7 +482,10 @@ export function createConnectionService({ connections, api, host, disconnect, li
               destinationSummary: destinationSummaries.get(row.id),
             };
           }),
-          error: lodash.compact([reconciliationError, activityError]).join(' ') || null,
+          error: lodash.compact([
+            reconciliationError, activityError,
+            grpcErrors.size ? 'Some gRPC credentials could not be synchronized; WebSocket access is unaffected. Check gateway logs.' : null,
+          ]).join(' ') || null,
           coreStats: { ...coreStats },
           destinationStats: destinationMonitor.status(),
           destinationRetentionHours: destinations.getRetentionHours(),
@@ -555,6 +609,10 @@ export function createConnectionService({ connections, api, host, disconnect, li
               await destinationMonitor.remove(id);
               api.forget(id);
               appliedCredentials.delete(id);
+              for (const protocol of protocols) {
+                grpcCredentials.delete(`${protocol}:${id}`);
+                grpcErrors.delete(`${protocol}:${id}`);
+              }
               coreCounters.delete(id);
             }
           }
@@ -569,14 +627,17 @@ export function createConnectionService({ connections, api, host, disconnect, li
         }
       });
     },
-    authorize(path) {
+    authorize(path, transport = 'ws') {
       const parsed = parseTunnelPath(path);
       if (!parsed) return null;
       if (!authorizationReady || stopping) throw createError(503, 'Tunnel authorization is unavailable; awaiting synchronization');
       const authorization = authorizations.get(parsed.credential);
       if (!authorization || blocked.has(authorization.id)) return null;
+      if (transport === 'grpc' && grpcCredentials.get(`${parsed.protocol}:${authorization.id}`) !== parsed.credential) {
+        throw createError(503, 'gRPC is awaiting synchronization; use an existing WebSocket profile');
+      }
       if (parsed.protocol === 'shadowsocks') {
-        const upstreamPort = api.shadowsocksPort(authorization.id);
+        const upstreamPort = api.shadowsocksPort(authorization.id, transport);
         if (upstreamPort === undefined) throw createError(503, 'Shadowsocks is awaiting synchronization');
         return { ...authorization, protocol: parsed.protocol, upstreamPort };
       }
@@ -587,13 +648,20 @@ export function createConnectionService({ connections, api, host, disconnect, li
         const row = await find(id);
         ensureAvailable(row);
         const serverConfig = subscriptionConfig(row);
-        return { links: subscriptionLinks(row, host), configs: createClientConfigs(serverConfig, host) };
+        const configs = createClientConfigs(serverConfig, host);
+        if (grpcHost) {
+          for (const [protocol, profile] of Object.entries(createGrpcProfiles(row, grpcHost))) {
+            configs[`${protocol}-grpc`] = profile.config;
+          }
+        }
+        const profiles = subscriptionProfiles(row, host, '', grpcHost);
+        return { links: lodash.map(profiles, 'link'), configs, profiles };
       });
     },
     async subscription(token, client = '') {
       return guarded(async () => {
         const row = await findSubscription(token);
-        return subscriptionContent(row, host, client);
+        return subscriptionContent(row, host, client, grpcHost);
       });
     },
     async subscriptionAccess(token, ip) {

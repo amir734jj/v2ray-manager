@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
 import { clientAddress } from '../services/client-ip.js';
 import { parseTunnelPath } from './paths.js';
-import { activeTunnelIps, isIpLimitReached, trackTunnelSocket } from './sockets.js';
+import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
 import { parsePort } from '../services/config.js';
 import { createTunnelDiagnostics } from './diagnostics.js';
 
@@ -46,29 +46,17 @@ export function createTunnelHandler({
     }
     const metadata = diagnostics.enabled ? attempt : clientMetadata(request);
     Object.assign(attempt, { ...metadata, connectionId: attempt.connectionId ?? randomUUID(), protocol: tunnel.protocol });
-    if (metadata.ip && blocklist.has(metadata.ip)) {
-      logger.warn({ ...metadata, protocol: tunnel.protocol }, 'Gateway connection blocked');
-      diagnostics.rejected(attempt, 403, 'ip_blocked');
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 8\r\n\r\nBlocked\n');
+    try {
+      checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
+    } catch (error) {
+      if (!error.reason) throw error;
+      const details = { activeIpCount: error.activeIpCount, maxConcurrentIps: error.maxConcurrentIps };
+      logger.warn({ tunnelId: tunnel.id, protocol: tunnel.protocol, ...metadata, ...details }, error.message);
+      diagnostics.rejected(attempt, error.status, error.reason, details);
+      const body = error.reason === 'ip_blocked' ? 'Blocked\n' : '';
+      const status = error.status === 429 ? '429 Too Many Requests' : '403 Forbidden';
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
       return;
-    }
-    if (tunnel.maxConcurrentIps > 0) {
-      if (!metadata.ip) {
-        logger.warn({ tunnelId: tunnel.id, protocol: tunnel.protocol }, 'Gateway limited connection rejected: client IP unavailable');
-        diagnostics.rejected(attempt, 403, 'client_ip_unavailable');
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-        return;
-      }
-      const ips = activeTunnelIps(tunnelSockets, tunnel.id);
-      if (isIpLimitReached(ips, metadata.ip, tunnel.maxConcurrentIps)) {
-        logger.warn({
-          tunnelId: tunnel.id, protocol: tunnel.protocol, ip: metadata.ip,
-          activeIpCount: ips.size, maxConcurrentIps: tunnel.maxConcurrentIps,
-        }, 'Gateway concurrent IP limit reached');
-        diagnostics.rejected(attempt, 429, 'ip_limit', { activeIpCount: ips.size, maxConcurrentIps: tunnel.maxConcurrentIps });
-        socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-        return;
-      }
     }
     const client = {
       ...attempt,

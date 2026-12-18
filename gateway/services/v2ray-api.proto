@@ -50,6 +50,7 @@ message TransportConfig {
   string protocol_name = 3;
 }
 message WebSocketConfig { string path = 2; }
+message GrpcConfig { string service_name = 2; }
 message SniffingConfig {
   bool enabled = 1;
   repeated string destination_override = 2;

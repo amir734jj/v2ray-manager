@@ -35,13 +35,12 @@ export default function SubscriptionDownloads({ connection }) {
       setSubscriptionQr(qr);
       if (connection.enabled && connection.syncStatus === 'applied') {
         const { data } = await api.get(`/api/connections/${connection.id}/profiles`);
-        const links = data.links;
-        if (!Array.isArray(links) || !links.length || links.some(link => typeof link !== 'string' || !/^[a-z][a-z0-9+.-]*:\/\//i.test(link))) {
+        const links = data.profiles;
+        if (!Array.isArray(links) || !links.length || links.some(profile => typeof profile?.key !== 'string'
+          || typeof profile.link !== 'string' || !/^[a-z][a-z0-9+.-]*:\/\//i.test(profile.link))) {
           throw new Error('The subscription did not return valid connection links.');
         }
-        const items = await Promise.all(links.map(async link => {
-          const scheme = link.split('://', 1)[0];
-          const protocol = scheme === 'ss' ? 'shadowsocks' : scheme;
+        const items = await Promise.all(links.map(async ({ key: protocol, link }) => {
           if (!data.configs?.[protocol]) throw new Error(`Missing ${protocol} JSON configuration.`);
           return { link, protocol, config: data.configs[protocol], qr: await QRCode.toDataURL(link, { width: 512, margin: 2 }) };
         }));
@@ -77,7 +76,8 @@ export default function SubscriptionDownloads({ connection }) {
       {!connection.enabled || connection.syncStatus !== 'applied'
         ? <p class="small text-body-secondary mt-2">Connection links are available when the subscription is enabled and synchronized.</p>
         : profiles && <p class="small text-body-secondary mt-2">
-          The Shadowsocks link requires v2ray-plugin; v2rayNG users should import the subscription URL instead.
+          Shadowsocks WebSocket links require v2ray-plugin. Shadowsocks gRPC uses a native v2rayNG/v2rayN profile;
+          other clients can use its JSON download. v2rayNG users should import the subscription URL.
         </p>}
     </>}
   </div>;

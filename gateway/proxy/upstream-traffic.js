@@ -3,9 +3,8 @@ import { Worker } from 'node:worker_threads';
 import { createTrafficMeter } from '../services/traffic.js';
 import { formatLogText } from '../services/logger.js';
 
-export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections }) {
+export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic }) {
   const meters = new Map(lodash.map([...paths], path => [path, createTrafficMeter({ upstream: true })]));
-  const measurements = new WeakMap();
   let worker = null;
   let formatting = false;
   let pendingSnapshot = null;
@@ -73,6 +72,12 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
       traffic.sample();
       protocols.push({ protocol: path.slice(1), tunnels: 0, ...traffic.snapshot() });
     }
+    if (grpcTraffic) {
+      for (const [protocol, traffic] of grpcTraffic) {
+        traffic.sample();
+        protocols.push({ protocol: `${protocol}/grpc`, tunnels: 0, ...traffic.snapshot() });
+      }
+    }
     const groups = new Map();
     const subscriptions = new Set();
     const ips = new Set();
@@ -80,6 +85,7 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
       for (const [socket, connection] of sockets) {
         if (socket.destroyed || connection.blocked) continue;
         const { ip, protocol, subscriptionName } = connection.client;
+        const label = connection.client.transport === 'grpc' ? `${protocol}/grpc` : protocol;
         const key = `${id}:${ip}`;
         if (!groups.has(key)) {
           groups.set(key, {
@@ -88,11 +94,11 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
           });
         }
         const group = groups.get(key);
-        group.protocols.add(protocol);
+        group.protocols.add(label);
         group.tunnels++;
         subscriptions.add(id);
         if (ip) ips.add(ip);
-        const stats = protocols.find(row => row.protocol === protocol);
+        const stats = protocols.find(row => row.protocol === label);
         if (stats) stats.tunnels++;
         const measurement = measurements.get(connection)?.snapshot();
         if (measurement?.intervalSeconds != null) {

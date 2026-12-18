@@ -81,6 +81,63 @@
       }
     },
     {
+      "tag": "vless-grpc-53221",
+      "listen": "0.0.0.0",
+      "port": 53221,
+      "protocol": "vless",
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"],
+        "metadataOnly": false
+      },
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "grpc",
+        "security": "none",
+        "grpcSettings": { "serviceName": "vless" }
+      }
+    },
+    {
+      "tag": "vmess-grpc-53223",
+      "listen": "0.0.0.0",
+      "port": 53223,
+      "protocol": "vmess",
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"],
+        "metadataOnly": false
+      },
+      "settings": {
+        "clients": [],
+        "disableInsecureEncryption": true
+      },
+      "streamSettings": {
+        "network": "grpc",
+        "security": "none",
+        "grpcSettings": { "serviceName": "vmess" }
+      }
+    },
+    {
+      "tag": "trojan-grpc-53224",
+      "listen": "0.0.0.0",
+      "port": 53224,
+      "protocol": "trojan",
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"],
+        "metadataOnly": false
+      },
+      "settings": { "clients": [] },
+      "streamSettings": {
+        "network": "grpc",
+        "security": "none",
+        "grpcSettings": { "serviceName": "trojan" }
+      }
+    },
+    {
       "tag": "management-api-inbound",
       "listen": "0.0.0.0",
       "port": 10085,

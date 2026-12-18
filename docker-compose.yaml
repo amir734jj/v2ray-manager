@@ -17,6 +17,7 @@ services:
       - BUN_CONFIG_MAX_HTTP_REQUESTS=1024
       - GATEWAY_METRICS_PATH=/data/metrics
       - V2RAY_HOST=${V2RAY_HOST:-ws.hesamian.com}
+      - V2RAY_GRPC_HOST=${V2RAY_GRPC_HOST:-grpc.hesamian.com}
       - V2RAY_API_ADDRESS=v2ray:10085
     volumes:
       - gateway-metrics:/data/metrics
@@ -25,6 +26,15 @@ services:
         condition: service_healthy
     expose:
       - "53217"
+      - "53222"
+    labels:
+      - traefik.http.routers.v2ray-manager-grpc.rule=Host(`${V2RAY_GRPC_HOST:-grpc.hesamian.com}`)
+      - traefik.http.routers.v2ray-manager-grpc.entrypoints=https
+      - traefik.http.routers.v2ray-manager-grpc.tls=true
+      - traefik.http.routers.v2ray-manager-grpc.tls.certresolver=letsencrypt
+      - traefik.http.routers.v2ray-manager-grpc.service=v2ray-manager-grpc
+      - traefik.http.services.v2ray-manager-grpc.loadbalancer.server.port=53222
+      - traefik.http.services.v2ray-manager-grpc.loadbalancer.server.scheme=h2c
     healthcheck:
       test: ["CMD", "bun", "/app/gateway/healthcheck.js"]
       interval: 30s
@@ -45,9 +55,12 @@ services:
       - "53217"
       - "53218"
       - "53219"
+      - "53221"
+      - "53223"
+      - "53224"
       - "10085"
     healthcheck:
-      test: ["CMD-SHELL", "kill -0 1 || exit 1; for port in 53217 53218 53219 10085; do netstat -lnt | grep -qE \":$$port[[:space:]].*LISTEN\" || exit 1; done"]
+      test: ["CMD-SHELL", "kill -0 1 || exit 1; for port in 53217 53218 53219 53221 53223 53224 10085; do netstat -lnt | grep -qE \":$$port[[:space:]].*LISTEN\" || exit 1; done"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -47,7 +47,7 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
       logger.warn(fields, 'Tunnel handshake rejected');
       record('rejected', fields, 'warning');
     },
-    track(socket, client, bufferedBytes = 0) {
+    track(socket, client, bufferedBytes = 0, successStatus = 101) {
       if (!enabled) return null;
       const startedAt = now();
       const baseline = { upload: socket.bytesRead - bufferedBytes, download: socket.bytesWritten };
@@ -104,7 +104,7 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
           upstreamUploadBytes: upstream ? upstream.bytesWritten - upstreamBaseline.upload : null,
           upstreamDownloadBytes: upstream ? upstream.bytesRead - upstreamBaseline.download : null,
         };
-        if (socketError || hadError || (handshakeStatus !== null && handshakeStatus !== 101)) {
+        if (socketError || hadError || (handshakeStatus !== null && handshakeStatus !== successStatus)) {
           logger.warn(fields, 'Tunnel socket closed');
           record('closed', fields, 'warning');
         } else {
@@ -114,6 +114,7 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
       });
 
       return {
+        handshake,
         request(request) {
           request.once('socket', targetSocket => {
             upstream = targetSocket;

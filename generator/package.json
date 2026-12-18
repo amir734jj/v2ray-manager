@@ -6,6 +6,6 @@
   "exports": "./connections.js",
   "dependencies": {
     "qrcode": "^1.5.4",
-    "v2ray-tools": "github:amir734jj/v2ray-tools"
+    "v2ray-tools": "github:amir734jj/v2ray-tools#57cf60592df6f5c6d4cb34d77060ef694812171a"
   }
 }

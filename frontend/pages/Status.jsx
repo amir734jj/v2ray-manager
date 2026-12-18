@@ -13,7 +13,7 @@ import { useResource } from '../useResource.js';
 function Counters({ rows, countries = false }) {
   const visibleRows = rows.filter(row => row.active !== 0 || row.total !== 0 || row.errors !== 0);
   return <Table headings={[countries ? 'Country' : 'Protocol', countries ? 'Code' : 'Transport', 'Open client sockets', 'Connection attempts', 'Proxy failures']}>
-    {visibleRows.map(row => <tr key={countries ? row.code : row.protocol}>
+    {visibleRows.map(row => <tr key={countries ? row.code : `${row.protocol}-${row.transport}`}>
       <th scope="row">{countries ? row.name : row.protocol}</th>
       <td>{countries ? row.code : row.transport.toUpperCase()}</td>
       <td>{row.active}</td><td>{row.total}</td><td>{row.errors}</td>

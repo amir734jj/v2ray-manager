@@ -2,7 +2,7 @@ import grpc from '@grpc/grpc-js';
 import protobuf from 'protobufjs';
 import lodash from 'lodash';
 import { fileURLToPath } from 'node:url';
-import { protocolPorts, protocols } from '@v2ray-manager/generator';
+import { protocolPorts, protocols, grpcProtocolPorts } from '@v2ray-manager/generator';
 
 const root = protobuf.loadSync(fileURLToPath(new URL('./v2ray-api.proto', import.meta.url)));
 const namespace = 'v2ray.core.app.proxyman.command';
@@ -43,8 +43,10 @@ export function createV2rayApi(address) {
   const statsClient = new StatsClient(address, grpc.credentials.createInsecure());
   const loggerClient = new LoggerClient(address, grpc.credentials.createInsecure());
   const shadowsocks = new Map();
+  const grpcShadowsocks = new Map();
   const users = new Map();
   const removedShadowsocks = new Set();
+  const removedGrpcShadowsocks = new Set();
   function handlerCall(method, request, expectedMessage) {
     return new Promise((resolve, reject) => {
       client[method](request, { deadline: Date.now() + 5000 }, error => {
@@ -62,26 +64,30 @@ export function createV2rayApi(address) {
       });
     });
   }
-  function alter(protocol, operation, value, expectedMessage) {
+  function alter(protocol, operation, value, expectedMessage, transport = 'ws') {
     if (!protocols.includes(protocol)) throw new TypeError('Unsupported tunnel protocol');
     return handlerCall('alterInbound', {
-      tag: `${protocol}-${protocolPorts[protocol]}`,
+      tag: transport === 'grpc' ? `${protocol}-grpc-${grpcProtocolPorts[protocol]}` : `${protocol}-${protocolPorts[protocol]}`,
       operation: typedMessage(`${namespace}.${operation}`, encode(operation, value)),
     }, expectedMessage);
   }
-  async function addShadowsocks(connection) {
-    let state = shadowsocks.get(connection.id);
+  async function addShadowsocks(connection, transport = 'ws') {
+    const states = transport === 'grpc' ? grpcShadowsocks : shadowsocks;
+    const removed = transport === 'grpc' ? removedGrpcShadowsocks : removedShadowsocks;
+    let state = states.get(connection.id);
     if (state?.applied && state.credential === connection.credential) return;
     if (!state) {
-      const used = new Set([...shadowsocks.values()].map(item => item.port));
-      let port = 20000;
-      while (used.has(port) && port < protocolPorts.vless) port++;
-      if (port >= protocolPorts.vless) throw new Error('No private Shadowsocks inbound ports available');
+      const used = new Set([...states.values()].map(item => item.port));
+      let port = transport === 'grpc' ? 11000 : 20000;
+      const limit = transport === 'grpc' ? 20000 : protocolPorts.vless;
+      while (used.has(port) && port < limit) port++;
+      if (port >= limit) throw new Error(`No private Shadowsocks ${transport} inbound ports available`);
       state = { port, applied: false };
-      shadowsocks.set(connection.id, state);
+      states.set(connection.id, state);
     }
     state.applied = false;
-    const tag = `shadowsocks-${connection.id}`;
+    const tag = transport === 'grpc' ? `shadowsocks-grpc-${connection.id}` : `shadowsocks-${connection.id}`;
+    const transportName = transport === 'grpc' ? 'gun' : 'websocket';
     await handlerCall('removeInbound', { tag }, missingInbound);
     await handlerCall('addInbound', {
       inbound: {
@@ -90,11 +96,14 @@ export function createV2rayApi(address) {
           portRange: { from: state.port, to: state.port },
           listen: { ip: Buffer.from([0, 0, 0, 0]) },
           streamSettings: {
-            protocolName: 'websocket',
+            protocolName: transportName,
             transportSettings: [{
-              protocolName: 'websocket',
-              settings: typedMessage('v2ray.core.transport.internet.websocket.Config',
-                encode('WebSocketConfig', { path: '/shadowsocks' })),
+              protocolName: transportName,
+              settings: transport === 'grpc'
+                ? typedMessage('v2ray.core.transport.internet.grpc.encoding.Config',
+                  encode('GrpcConfig', { serviceName: 'shadowsocks' }))
+                : typedMessage('v2ray.core.transport.internet.websocket.Config',
+                  encode('WebSocketConfig', { path: '/shadowsocks' })),
             }],
           },
           sniffingSettings: { enabled: true, destinationOverride: ['http', 'tls'] },
@@ -110,10 +119,20 @@ export function createV2rayApi(address) {
     });
     state.credential = connection.credential;
     state.applied = true;
-    removedShadowsocks.delete(connection.id);
+    removed.delete(connection.id);
   }
 
-  async function addUser(protocol, connection) {
+  async function removeShadowsocks(connection, transport = 'ws') {
+    const states = transport === 'grpc' ? grpcShadowsocks : shadowsocks;
+    const removed = transport === 'grpc' ? removedGrpcShadowsocks : removedShadowsocks;
+    if (removed.has(connection.id)) return;
+    const tag = transport === 'grpc' ? `shadowsocks-grpc-${connection.id}` : `shadowsocks-${connection.id}`;
+    await handlerCall('removeInbound', { tag }, missingInbound);
+    states.delete(connection.id);
+    removed.add(connection.id);
+  }
+
+  async function addUser(protocol, connection, transport = 'ws') {
     const email = `connection-${connection.id}`;
     return alter(protocol, 'AddUserOperation', {
       user: {
@@ -121,7 +140,7 @@ export function createV2rayApi(address) {
         account: typedMessage(`v2ray.core.proxy.${protocol}.Account`,
           encode('Credential', { value: connection.credential })),
       },
-    }, `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User ${email} already exists.`);
+    }, `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User ${email} already exists.`, transport);
   }
 
   return {
@@ -130,19 +149,25 @@ export function createV2rayApi(address) {
       if (await addUser('vless', connection)) {
         users.clear();
         removedShadowsocks.clear();
+        removedGrpcShadowsocks.clear();
         for (const state of shadowsocks.values()) state.applied = false;
+        for (const state of grpcShadowsocks.values()) state.applied = false;
       }
       users.set(`vless:${connection.id}`, connection.credential);
     },
     forget(id) {
-      for (const protocol of protocols) users.delete(`${protocol}:${id}`);
+      for (const protocol of protocols) {
+        users.delete(`${protocol}:${id}`);
+        users.delete(`${protocol}:grpc:${id}`);
+      }
       removedShadowsocks.delete(id);
+      removedGrpcShadowsocks.delete(id);
     },
     followLogs() {
       return loggerClient.followLog({});
     },
-    shadowsocksPort(id) {
-      const state = shadowsocks.get(id);
+    shadowsocksPort(id, transport = 'ws') {
+      const state = (transport === 'grpc' ? grpcShadowsocks : shadowsocks).get(id);
       return state?.applied ? state.port : undefined;
     },
     async add(protocol, connection) {
@@ -155,16 +180,27 @@ export function createV2rayApi(address) {
       if (added && protocol === 'vless') {
         const state = shadowsocks.get(connection.id);
         if (state) state.applied = false;
+        const grpcState = grpcShadowsocks.get(connection.id);
+        if (grpcState) grpcState.applied = false;
       }
     },
+    async addGrpc(protocol, connection) {
+      if (protocol === 'shadowsocks') return addShadowsocks(connection, 'grpc');
+      const key = `${protocol}:grpc:${connection.id}`;
+      if (users.get(key) === connection.credential) return;
+      await addUser(protocol, connection, 'grpc');
+      users.set(key, connection.credential);
+    },
+    async removeGrpc(protocol, connection) {
+      if (protocol === 'shadowsocks') return removeShadowsocks(connection, 'grpc');
+      const key = `${protocol}:grpc:${connection.id}`;
+      if (users.get(key) === null) return;
+      await alter(protocol, 'RemoveUserOperation', { email: `connection-${connection.id}` },
+        `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User connection-${connection.id} not found.`, 'grpc');
+      users.set(key, null);
+    },
     async remove(protocol, connection) {
-      if (protocol === 'shadowsocks') {
-        if (removedShadowsocks.has(connection.id)) return;
-        await handlerCall('removeInbound', { tag: `shadowsocks-${connection.id}` }, missingInbound);
-        shadowsocks.delete(connection.id);
-        removedShadowsocks.add(connection.id);
-        return;
-      }
+      if (protocol === 'shadowsocks') return removeShadowsocks(connection);
       const key = `${protocol}:${connection.id}`;
       if (users.has(key) && users.get(key) === null) return;
       const email = `connection-${connection.id}`;

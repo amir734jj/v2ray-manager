@@ -84,9 +84,82 @@ and the `/socket.io/` WebSocket transport are unchanged.
    Update subscriptions, then connect on **port 443**. Use **Show downloads and
    QR codes** to download the URL, individual links, their QR images, and
    per-protocol or combined V2Ray client JSON configurations.
-   These files contain private credentials. Individual Shadowsocks links require
+   These files contain private credentials. Generic Shadowsocks WebSocket links require
    `v2ray-plugin`; v2rayNG users should import the subscription URL instead.
    Individual links are available while the subscription is enabled and synchronized.
+
+## gRPC alongside WebSocket
+
+The Compose deployment enables **VLESS, VMess, Trojan, and Shadowsocks gRPC + TLS** profiles at
+`grpc.hesamian.com:443`. Existing subscription URLs return their original four
+WebSocket profiles followed by four matching gRPC profiles when clients refresh.
+Existing WebSocket links, names, credentials, and default combined JSON are
+unchanged. Individual gRPC JSON and QR downloads are available on subscription
+cards. Clients need gRPC support in single-stream (`gun`, not `multi`) mode.
+Shadowsocks gRPC uses a native `v2rayn://` profile with `GrpcServiceName` and
+`GrpcMode` transport fields, supported by current v2rayNG/v2rayN. Other clients
+must support that native format or import its JSON configuration; `ss://` with
+`v2ray-plugin` cannot represent gRPC. Existing Shadowsocks WebSocket links are
+unchanged.
+
+```text
+Existing domains :443 -> Traefik -> gateway :53217 (HTTP/1.1 + WS) -> V2Ray WS
+grpc.hesamian.com :443 -> Traefik -> gateway :53222 (h2c) -> V2Ray gRPC
+```
+
+| Protocol | Internal gRPC port |
+|----------|--------------------|
+| VLESS | 53221 |
+| VMess | 53223 |
+| Trojan | 53224 |
+| Shadowsocks | Per-subscription private port, 11000-19999 |
+
+Both listeners run in the same gateway service/process. The gRPC listener serves
+only tunnel calls and `/healthz`, not the dashboard or management API. Each
+profile has a private `<protocol>-<credential>` service name; the gateway authorizes
+it and rewrites it to V2Ray's internal protocol service. V2Ray independently
+validates the protocol credential. Shadowsocks uses a separate single-user gRPC
+inbound, with the same cipher, password, and statistics identity as its WebSocket
+inbound. Its private port range is disjoint from WebSocket's, and stale gRPC
+listeners are cleaned before allocation after gateway restart.
+IP blocking, concurrent-public-IP limits, pause,
+reset, deletion, and immediate disconnects apply across **both** transports.
+gRPC credentials are synchronized separately: a missing or failing gRPC inbound
+blocks only gRPC access, reports an error, and does not revoke or disconnect
+the subscription's existing WebSocket tunnels.
+Only the affected HTTP/2 stream is cancelled, not another subscription sharing
+the client/proxy HTTP/2 session. Gateway gRPC traffic meters count stream bytes
+(including gRPC framing), not the shared HTTP/2 socket's bytes. Core traffic
+totals and destination history use the same subscription identity.
+
+### Rollout
+
+1. Point `grpc.hesamian.com` at this server. If Cloudflare proxying is enabled,
+   enable **gRPC** in Cloudflare, use Full (strict) origin TLS, and exempt the
+   hostname from caching and interactive challenges.
+2. Leave all existing Coolify domain assignments on **gateway port 53217**
+   untouched. Do **not** add the gRPC hostname as another normal Coolify domain
+   on that port. The Compose labels supply a dedicated HTTPS router and h2c
+   service to **gateway port 53222** with Let's Encrypt. They do not change
+   Traefik's global configuration or the existing routers.
+3. Keep `V2RAY_GRPC_HOST=grpc.hesamian.com` (the Compose default), or set a
+   different public hostname consistently through this variable. Outside Compose,
+   omitting this variable leaves the gateway WebSocket-only.
+4. Rebuild and deploy **both v2ray and gateway**. The updated core template adds
+   private VLESS, VMess, and Trojan gRPC listeners; the gateway provisions existing
+   credentials and per-subscription Shadowsocks gRPC listeners. No PostgreSQL migration or subscription
+   replacement is required. Gateway health checks cover both listeners.
+   A redeploy can briefly disconnect existing tunnels; compatibility does not
+   mean zero-downtime replacement.
+5. Test the new profiles with one subscription, verify browsing and IP-limit/
+   pause behavior, then have other clients refresh their existing subscription.
+   Verify the original WebSocket profiles still connect.
+
+All added ports are Docker-internal `expose` entries, not published host ports.
+Never route Traefik directly to V2Ray or expose port 10085. Do not change the
+existing gateway backend to h2c. For rollback, revert to the previous deployment;
+original WebSocket profiles remain valid. Remove the new gRPC profiles from
+clients by refreshing subscriptions against that deployment.
 
 ## Tunnel diagnostics
 

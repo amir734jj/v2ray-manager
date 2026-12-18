@@ -3,6 +3,7 @@ import { createOutbound, createConnectionUrl } from 'v2ray-tools';
 export const protocolPorts = { vless: 53217, vmess: 53218, trojan: 53219, shadowsocks: 53220 };
 export const protocols = Object.keys(protocolPorts);
 export const shadowsocksMethod = 'aes-256-gcm';
+export const grpcProtocolPorts = { vless: 53221, vmess: 53223, trojan: 53224 };
 const dnsAddresses = ['1.1.1.1', '8.8.8.8'];
 const clientDnsTag = 'proxy-dns';
 
@@ -158,4 +159,57 @@ export function createConnectionUrls(serverConfig, host, { client = '' } = {}) {
     if (protocol !== 'vmess') options.tag = options.inbound.tag;
     return [protocol, createConnectionUrl({ ...options, client })];
   }));
+}
+
+export function createGrpcProfiles(connection, host) {
+  validateHost(host);
+  return Object.fromEntries(protocols.map(protocol => [protocol, grpcProfile(connection, protocol, host)]));
+}
+
+function grpcProfile(connection, protocol, host) {
+  const serviceName = `${protocol}-${connection.credential}`;
+  const tag = `${protocol}-grpc-${connection.id.slice(0, 8)}`;
+  const options = {
+    inbound: {
+      protocol,
+      settings: protocol === 'shadowsocks'
+        ? { method: shadowsocksMethod, password: connection.credential, network: 'tcp' }
+        : { clients: [protocol === 'trojan' ? { password: connection.credential } : { id: connection.credential, alterId: 0 }] },
+    },
+    address: host, port: 443, tag,
+    client: protocol === 'shadowsocks' ? 'v2rayng' : '',
+    streamSettings: {
+      network: 'grpc', security: 'tls',
+      tlsSettings: { serverName: host, alpn: ['h2'] },
+      grpcSettings: { serviceName, multiMode: false },
+    },
+  };
+  let link = createConnectionUrl(options);
+  if (protocol === 'vless' || protocol === 'trojan') {
+    const url = new URL(link);
+    url.searchParams.set('alpn', 'h2');
+    url.searchParams.set('mode', 'gun');
+    link = url.href;
+  }
+  return {
+    link,
+    config: {
+      inbounds: [{
+        listen: '127.0.0.1', port: 10808, protocol: 'socks', settings: { udp: true },
+        sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },
+      }],
+      outbounds: [
+        createOutbound({ ...options, tag: 'proxy' }),
+        { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' },
+      ],
+      dns: { tag: clientDnsTag, servers: dnsAddresses.map(address => `https://${address}/dns-query`) },
+      routing: {
+        domainStrategy: 'IPIfNonMatch',
+        rules: [
+          { type: 'field', inboundTag: [clientDnsTag], outboundTag: 'proxy' },
+          { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
+        ],
+      },
+    },
+  };
 }
