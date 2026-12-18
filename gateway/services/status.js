@@ -191,7 +191,7 @@ export function snapshot(ipDetails, includeSubscriptions = false) {
   for (const client of activeClients) {
     if (!groups.has(client.ip)) {
       groups.set(client.ip, {
-        ip: client.ip, active: 0, countries: new Map(), protocols: new Set(),
+        ip: client.ip, active: 0, countries: new Map(), protocols: new Set(), protocolTransports: new Map(),
         traffic: { uploadBytesPerSecond: null, downloadBytesPerSecond: null, sampledSockets: 0 },
       });
     }
@@ -199,6 +199,9 @@ export function snapshot(ipDetails, includeSubscriptions = false) {
     group.active++;
     group.countries.set(client.countryCode, { code: client.countryCode, name: client.countryName });
     group.protocols.add(client.protocol);
+    group.protocolTransports.set(`${client.protocol}:${client.transport}`, {
+      protocol: client.protocol, transport: client.transport,
+    });
     if (client.traffic.intervalSeconds !== null) group.traffic.sampledSockets++;
     for (const field of ['uploadBytesPerSecond', 'downloadBytesPerSecond']) {
       if (client.traffic[field] !== null) {
@@ -225,6 +228,7 @@ export function snapshot(ipDetails, includeSubscriptions = false) {
       active: group.active,
       countries: [...group.countries.values()].sort((a, b) => a.code.localeCompare(b.code)),
       protocols: lodash.sortBy([...group.protocols]),
+      protocolTransports: lodash.sortBy([...group.protocolTransports.values()], ['protocol', 'transport']),
       traffic: group.traffic,
       ipDetails: ipDetails ? ipDetails.lookup(group.ip) : { status: 'unavailable' },
     })).sort((a, b) => a.ip.localeCompare(b.ip)),

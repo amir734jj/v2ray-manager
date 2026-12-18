@@ -911,10 +911,13 @@ standalone client JSON configs separately if needed.
   upload/download rates, and connection start times. It uses the existing
   administrator-only `connections` Socket.IO resource for subscription metadata.
   The **Active clients by IP** table lists every subscription currently using
-  each IP. Expanded socket rows show the exact subscription alongside its country,
+  each IP and each distinct protocol/transport pair, such as `VLESS / WS` and
+  `VLESS / gRPC`. Expanded socket rows show the protocol/transport pair and exact subscription alongside its country,
   even when multiple subscriptions share an IP. Subscription names and IP
   associations use the same live feed as the online table; renames are reflected
   without reconnecting the tunnel.
+  On narrow screens, the active-client table scrolls horizontally within its
+  wrapper instead of widening the page.
   Administrator-only REST and Socket.IO status snapshots include
   `clients[].subscriptionId` for precise socket attribution. Viewer status
   snapshots omit that field; subscription names and associations remain

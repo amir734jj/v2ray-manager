@@ -121,6 +121,10 @@ function SubscriptionNames({ connections, resource }) {
   </>;
 }
 
+function ConnectionType({ protocol, transport }) {
+  return <span class="text-nowrap">{protocol.toUpperCase()} / {transport === 'grpc' ? 'gRPC' : transport.toUpperCase()}</span>;
+}
+
 function StatusContent({ user, subscriptionResource }) {
   const { data: status, error: refreshError, loading, refresh, lastUpdatedAt } = useResource('/api/status.json');
   const [expandedIp, setExpandedIp] = useState(new URLSearchParams(location.search).get('client'));
@@ -213,7 +217,7 @@ function StatusContent({ user, subscriptionResource }) {
       </div>}
       <p class="text-body-secondary">One group per IP, not per person or device. Expand to see sockets. User-Agent may be missing or spoofed and does not reliably identify a device model.</p>
       {user.admin && <p class="text-body-secondary">Subscriptions lists every subscription currently using each IP. Expand a row to see the subscription associated with each connection.</p>}
-      <Table headings={['IP address', ...(user.admin ? ['Subscriptions'] : []), 'Location', 'ISP / Network', 'Protocols', status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets', 'Upload', 'Download', 'Details', ...(user.admin && status.blocklistAvailable ? ['Actions'] : [])]}>
+      <Table className="active-clients-table" headings={['IP address', ...(user.admin ? ['Subscriptions'] : []), 'Location', 'ISP / Network', 'Protocol / Transport', status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets', 'Upload', 'Download', 'Details', ...(user.admin && status.blocklistAvailable ? ['Actions'] : [])]}>
         {status.clientGroups.map(group => <Fragment key={group.ip}>
           <tr>
             <th scope="row">{group.ip}</th>
@@ -223,7 +227,9 @@ function StatusContent({ user, subscriptionResource }) {
             <td>{group.ipDetails?.status === 'ready'
               ? group.ipDetails.isp || group.ipDetails.organization || 'Unknown'
               : group.ipDetails?.status === 'loading' ? 'Looking up...' : 'Unavailable'}</td>
-            <td>{group.protocols.join(', ')}</td>
+            <td>{group.protocolTransports.map(type => <div key={`${type.protocol}-${type.transport}`}>
+              <ConnectionType {...type} />
+            </div>)}</td>
             <td>{group.active}
               {group.traffic.sampledSockets < group.active && <div class="small text-body-secondary">
                 {group.traffic.sampledSockets}/{group.active} sampled
@@ -252,13 +258,13 @@ function StatusContent({ user, subscriptionResource }) {
                 <dt class="col-sm-3">{label}</dt><dd class="col-sm-9">{value || 'Unknown'}</dd>
               </Fragment>)}
             </dl>}
-            <Table headings={['Connection ID', ...(user.admin ? ['Subscription'] : []), 'Protocol', 'Country', 'Upload', 'Download', 'Reported client (User-Agent)', 'Connected since (UTC)', 'Open for (seconds)']}>
+            <Table headings={['Connection ID', ...(user.admin ? ['Subscription'] : []), 'Protocol / Transport', 'Country', 'Upload', 'Download', 'Reported client (User-Agent)', 'Connected since (UTC)', 'Open for (seconds)']}>
               {status.clients.filter(client => client.ip === group.ip).map(client => <tr key={client.connectionId}>
                 <th scope="row" class="text-break">{client.connectionId}</th>
                 {user.admin && <td><SubscriptionNames
                   connections={subscriptionsById.has(client.subscriptionId) ? [subscriptionsById.get(client.subscriptionId)] : []}
                   resource={subscriptionResource} /></td>}
-                <td>{client.protocol}</td>
+                <td><ConnectionType protocol={client.protocol} transport={client.transport} /></td>
                 <td>{client.countryName} ({client.countryCode})</td>
                 <td class="text-nowrap"><Rate value={client.traffic.uploadBytesPerSecond} /></td>
                 <td class="text-nowrap"><Rate value={client.traffic.downloadBytesPerSecond} /></td>

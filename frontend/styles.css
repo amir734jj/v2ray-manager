@@ -17,3 +17,7 @@ pre,
 samp {
   font-family: var(--font-geist-mono);
 }
+
+.active-clients-table {
+  min-width: 80rem;
+}
