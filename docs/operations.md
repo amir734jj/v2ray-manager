@@ -142,6 +142,10 @@ totals and destination history use the same subscription identity.
    on that port. The Compose labels supply a dedicated HTTPS router and h2c
    service to **gateway port 53222** with Let's Encrypt. They do not change
    Traefik's global configuration or the existing routers.
+   In this application's General configuration, disable **Escape special
+   characters in labels?** so Compose expands `V2RAY_GRPC_HOST` in the router
+   rule. Otherwise Traefik receives a literal `${V2RAY_GRPC_HOST:-...}` hostname
+   and rejects the gRPC router. Redeploy after changing this setting.
 3. Keep `V2RAY_GRPC_HOST=grpc.hesamian.com` (the Compose default), or set a
    different public hostname consistently through this variable. Outside Compose,
    omitting this variable leaves the gateway WebSocket-only.
