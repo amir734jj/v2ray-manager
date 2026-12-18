@@ -138,10 +138,14 @@ totals and destination history use the same subscription identity.
    enable **gRPC** in Cloudflare, use Full (strict) origin TLS, and exempt the
    hostname from caching and interactive challenges.
 2. Leave all existing Coolify domain assignments on **gateway port 53217**
-   untouched. Do **not** add the gRPC hostname as another normal Coolify domain
-   on that port. The Compose labels supply a dedicated HTTPS router and h2c
-   service to **gateway port 53222** with Let's Encrypt. They do not change
-   Traefik's global configuration or the existing routers.
+   untouched. Add `https://grpc.hesamian.com` to the same gateway service's
+   Domains list with internal port **53222**, never 53217. The Compose labels
+   supply the authoritative HTTPS router and h2c service to that port with
+   Let's Encrypt. Its explicit priority of **1000** takes precedence over
+   Coolify's generated HTTP backend route, which does not configure h2c.
+   Keep these labels when adding the UI domain; deploy the priority label
+   before adding the domain. Existing WebSocket routers and Traefik's global
+   configuration remain unchanged.
    In this application's General configuration, disable **Escape special
    characters in labels?** so Compose expands `V2RAY_GRPC_HOST` in the router
    rule. Otherwise Traefik receives a literal `${V2RAY_GRPC_HOST:-...}` hostname

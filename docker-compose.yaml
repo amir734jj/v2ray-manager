@@ -29,6 +29,7 @@ services:
       - "53222"
     labels:
       - traefik.http.routers.v2ray-manager-grpc.rule=Host(`${V2RAY_GRPC_HOST:-grpc.hesamian.com}`)
+      - traefik.http.routers.v2ray-manager-grpc.priority=1000
       - traefik.http.routers.v2ray-manager-grpc.entrypoints=https
       - traefik.http.routers.v2ray-manager-grpc.tls=true
       - traefik.http.routers.v2ray-manager-grpc.tls.certresolver=letsencrypt
