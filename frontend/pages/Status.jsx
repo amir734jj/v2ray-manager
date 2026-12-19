@@ -53,26 +53,53 @@ function OnlineSubscriptions({ resource }) {
     {error && <div class="alert alert-danger" role="alert">Subscription status: {error}</div>}
     {data?.tunnelError && <div class="alert alert-warning" role="alert">{data.tunnelError}</div>}
     {loading && <p role="status">Loading online subscriptions...</p>}
-    {data && <Table headings={['Subscription', 'Status', 'Connected IPs', 'Open tunnels', 'Upload', 'Download', 'Connected since']}>
-      {online.map(connection => <tr key={connection.id}>
-        <th scope="row">
-          <div class="text-break">{connection.name}</div>
-        </th>
-        <td><span class={`badge ${error ? 'text-bg-secondary' : 'text-bg-success'}`}>
-          {error ? 'Unknown (stale)' : 'Online'}
-        </span></td>
-        <td>{connection.connectedIps.map(ip => <div key={ip}><code class="text-break">{ip}</code></div>)}</td>
-        <td class="font-monospace">{connection.gateway.openTunnels}</td>
-        <td class="text-nowrap"><Rate value={connection.gateway.traffic.uploadBytesPerSecond} /></td>
-        <td class="text-nowrap"><Rate value={connection.gateway.traffic.downloadBytesPerSecond} /></td>
-        <td>{connection.gateway.connectedSince
-          ? <time dateTime={connection.gateway.connectedSince}>{new Date(connection.gateway.connectedSince).toLocaleString()}</time>
-          : 'Unknown'}</td>
-      </tr>)}
-      {!online.length && <tr><td colSpan={7}>
-        {error ? 'No online subscriptions in the last received snapshot.' : 'No subscriptions currently online.'}
-      </td></tr>}
-    </Table>}
+    {data && <>
+      <div class="d-grid d-sm-none gap-2">
+        {online.map(connection => <article class="border rounded p-3" key={connection.id}>
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <h3 class="h6 mb-0 text-break">{connection.name}</h3>
+            <span class={`badge text-nowrap ${error ? 'text-bg-secondary' : 'text-bg-success'}`}>
+              {error ? 'Unknown (stale)' : 'Online'}
+            </span>
+          </div>
+          <dl class="row mb-0 mt-3 small">
+            <dt class="col-4">Connected IPs</dt>
+            <dd class="col-8 mb-2">
+              {connection.connectedIps.length
+                ? connection.connectedIps.map(ip => <code class="d-block text-break font-monospace" key={ip}>{ip}</code>)
+                : <span class="text-body-secondary">None</span>}
+            </dd>
+            <dt class="col-4">Open tunnels</dt>
+            <dd class="col-8 mb-0 font-monospace">{connection.gateway.openTunnels}</dd>
+          </dl>
+        </article>)}
+        {!online.length && <p class="border rounded p-3 mb-0">
+          {error ? 'No online subscriptions in the last received snapshot.' : 'No subscriptions currently online.'}
+        </p>}
+      </div>
+      <div class="d-none d-sm-block">
+        <Table headings={['Subscription', 'Status', 'Connected IPs', 'Open tunnels', 'Upload', 'Download', 'Connected since']}>
+          {online.map(connection => <tr key={connection.id}>
+            <th scope="row">
+              <div class="text-break">{connection.name}</div>
+            </th>
+            <td><span class={`badge ${error ? 'text-bg-secondary' : 'text-bg-success'}`}>
+              {error ? 'Unknown (stale)' : 'Online'}
+            </span></td>
+            <td>{connection.connectedIps.map(ip => <div key={ip}><code class="text-break">{ip}</code></div>)}</td>
+            <td class="font-monospace">{connection.gateway.openTunnels}</td>
+            <td class="text-nowrap"><Rate value={connection.gateway.traffic.uploadBytesPerSecond} /></td>
+            <td class="text-nowrap"><Rate value={connection.gateway.traffic.downloadBytesPerSecond} /></td>
+            <td>{connection.gateway.connectedSince
+              ? <time dateTime={connection.gateway.connectedSince}>{new Date(connection.gateway.connectedSince).toLocaleString()}</time>
+              : 'Unknown'}</td>
+          </tr>)}
+          {!online.length && <tr><td colSpan={7}>
+            {error ? 'No online subscriptions in the last received snapshot.' : 'No subscriptions currently online.'}
+          </td></tr>}
+        </Table>
+      </div>
+    </>}
   </section>;
 }
 
