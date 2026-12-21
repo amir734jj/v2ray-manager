@@ -265,11 +265,11 @@ function httpUpgradeProfile(connection, protocol, host) {
 
 export function createXhttpProfiles(connection, host) {
   validateHost(host);
-  return Object.fromEntries(['h2', 'h3'].flatMap(alpn => protocols.map(protocol => {
-    const key = `${protocol}-xhttp-${alpn}`;
+  const modes = ['stream-one', 'stream-up', 'packet-up'];
+  return Object.fromEntries(modes.flatMap(mode => ['h2', 'h3'].flatMap(alpn => protocols.map(protocol => {
+    const key = `${protocol}-xhttp-${alpn}${mode === 'stream-one' ? '' : `-${mode}`}`;
     const tag = `${key}-${connection.id.slice(0, 8)}`;
     const path = `/${protocol}/${connection.credential}/`;
-    const mode = 'stream-one';
     const options = streamingClientOptions(connection, protocol, host, tag, alpn, {
       network: 'xhttp', xhttpSettings: { host, path, mode },
     });
@@ -286,7 +286,7 @@ export function createXhttpProfiles(connection, host) {
       link = url.href;
     }
     return [key, { link, config: streamingClientConfig(options) }];
-  })));
+  }))));
 }
 
 function streamingClientOptions(connection, protocol, host, tag, alpn, transportSettings) {

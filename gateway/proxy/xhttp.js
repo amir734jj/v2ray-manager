@@ -7,6 +7,20 @@ import { parsePort } from '../services/config.js';
 import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
 import { parseTunnelPath } from './paths.js';
 import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
+import { createXhttpSessions } from './xhttp-sessions.js';
+
+const sessionIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const sequencePattern = /^(0|[1-9]\d*)$/;
+
+function respond(stream, download, endStream = false) {
+  stream.respond({
+    ':status': 200,
+    ...(download && { 'content-type': 'text/event-stream' }),
+    'cache-control': 'no-store',
+    'x-accel-buffering': 'no',
+    'x-padding': 'X'.repeat(randomInt(100, 1001)),
+  }, { endStream });
+}
 
 function reject(stream, status) {
   if (stream.closed || stream.destroyed) return;
@@ -23,6 +37,7 @@ export function createXhttpGateway({
 }) {
   const server = createServer();
   const sessions = new Set();
+  const split = createXhttpSessions(respond);
   server.on('session', session => {
     sessions.add(session);
     session.once('close', () => sessions.delete(session));
@@ -53,14 +68,21 @@ export function createXhttpGateway({
         return;
       }
       const path = requestPath.endsWith('/') ? requestPath.slice(0, -1) : requestPath;
-      const parsed = parseTunnelPath(path);
-      if (!parsed || headers[':method'] !== 'POST') {
+      const [, protocol, credential, sessionId, sequenceText, ...extra] = path.split('/');
+      const method = headers[':method'];
+      const tunnelPath = sessionId ? `/${protocol}/${credential}` : path;
+      const parsed = parseTunnelPath(tunnelPath);
+      const sequence = sequenceText === undefined ? null : Number(sequenceText);
+      const validSplit = path.startsWith('/') && sessionId && sessionIdPattern.test(sessionId) && extra.length === 0
+        && (sequence === null || (sequencePattern.test(sequenceText) && Number.isSafeInteger(sequence)))
+        && (method === 'POST' || (method === 'GET' && sequence === null));
+      if (!parsed || (sessionId ? !validSplit : method !== 'POST')) {
         diagnostics.rejected(attempt, 404, 'unknown_xhttp_tunnel');
         reject(stream, 404);
         return;
       }
       attempt.protocol = parsed.protocol;
-      const tunnel = tunnels.authorize(path, 'xhttp');
+      const tunnel = tunnels.authorize(tunnelPath, 'xhttp');
       if (!tunnel) {
         diagnostics.rejected(attempt, 403, 'credential_unavailable');
         reject(stream, 403);
@@ -70,6 +92,16 @@ export function createXhttpGateway({
       const metadata = clientAddress({ headers, socket }, { trustProxy, trustCloudflareHeaders, logger });
       Object.assign(attempt, metadata, { tunnelId: tunnel.id, subscriptionName: tunnel.name });
       checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
+
+      const key = sessionId && `${tunnelPath}/${sessionId}`;
+      const input = key ? split.open({
+        key, ip: metadata.ip, stream, method, sequence,
+        reject(status, reason) {
+          diagnostics.rejected(attempt, status, reason);
+          reject(stream, status);
+        },
+      }) : stream;
+      if (!input) return;
 
       const tracked = {
         get bytesRead() { return uploadBytes; },
@@ -112,17 +144,12 @@ export function createXhttpGateway({
         clearTimeout(timer);
         if (tracked.destroyed) return;
         connection.diagnostics?.handshake(200);
-        stream.respond({
-          ':status': 200,
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-store',
-          'x-accel-buffering': 'no',
-          'x-padding': 'X'.repeat(randomInt(100, 1001)),
-        });
-        stream.on('data', chunk => { uploadBytes += chunk.length; });
+        respond(stream, true);
+        input.on('data', chunk => { uploadBytes += chunk.length; });
         upstream.on('data', chunk => { downloadBytes += chunk.length; });
-        stream.pipe(upstream);
+        input.pipe(upstream);
         upstream.pipe(stream);
+        if (key) split.start(key);
       });
     } catch (error) {
       const status = error.reason ? error.status : 503;
@@ -138,6 +165,7 @@ export function createXhttpGateway({
   return {
     server,
     stop() {
+      split.stop();
       for (const session of sessions) session.destroy();
     },
   };

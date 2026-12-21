@@ -44,7 +44,8 @@ count together; an IP limit is not a device limit.
 
 Each subscription offers WebSocket profiles and, when `V2RAY_GRPC_HOST` is
 configured, gRPC profiles. Compose also enables HTTPUpgrade at
-`http-upgrade.hesamian.com` and XHTTP `stream-one` over HTTP/2 and HTTP/3 at
+`http-upgrade.hesamian.com` and XHTTP (`stream-one`, `stream-up`, and `packet-up`)
+over HTTP/2 and HTTP/3 at
 `xhttp.hesamian.com` by default. Current v2rayNG users should
 import the subscription URL for Shadowsocks; other clients may require
 `v2ray-plugin` for WebSocket or native-profile/JSON support for gRPC.

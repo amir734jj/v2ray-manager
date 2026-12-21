@@ -246,11 +246,19 @@ disappear on the next subscription refresh.
 
 ## XHTTP stream-one
 
-Each subscription adds XHTTP profiles over HTTP/2 and HTTP/3 for VLESS, VMess,
-Trojan, and Shadowsocks. Use a current Xray-based client; the two profiles differ
-by their TLS ALPN. Import the subscription or use the individual downloads.
-This listener implements `stream-one` only; set the mode explicitly when
-configuring a client by hand.
+Each subscription adds XHTTP `stream-one`, `stream-up`, and `packet-up`
+profiles over HTTP/2 and HTTP/3 for VLESS, VMess, Trojan, and Shadowsocks.
+Use a current Xray-based client. Import the subscription or use the individual
+downloads. Existing `stream-one` profiles remain unchanged.
+
+`stream-up` sends a streaming POST and `packet-up` sends numbered POST bodies;
+both use a separate streaming GET for downloads. Use the default Xray session
+and sequence placement (URL path), POST method, and packet data placement
+(request body). Both halves must use the same subscription, protocol, and
+client IP and reach the same gateway instance. Configurations that send the
+two halves from different client IPs are not supported. Each packet is limited
+to 1,000,000 bytes; packets may arrive up to 29 positions ahead of the next
+expected sequence number. Unpaired sessions expire after 30 seconds.
 
 Both versions use the same public hostname and port 443. Traefik terminates
 TLS and QUIC and forwards both versions over h2c to the gateway. The gateway

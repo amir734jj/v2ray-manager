@@ -3,10 +3,10 @@ import QRCode from 'qrcode';
 import { api, errorMessage } from '../api.js';
 
 function profileLabel(key) {
-  const [protocol, transport, alpn] = key.split('-');
+  const [protocol, transport, alpn, ...mode] = key.split('-');
   if (transport === 'httpupgrade') return `${protocol.toUpperCase()} / HTTPUpgrade`;
   if (transport === 'xhttp' && (alpn === 'h2' || alpn === 'h3')) {
-    return `${protocol.toUpperCase()} / XHTTP (HTTP/${alpn === 'h2' ? '2' : '3'})`;
+    return `${protocol.toUpperCase()} / XHTTP (HTTP/${alpn === 'h2' ? '2' : '3'}${mode.length ? `, ${mode.join('-')}` : ''})`;
   }
   return key.toUpperCase();
 }
