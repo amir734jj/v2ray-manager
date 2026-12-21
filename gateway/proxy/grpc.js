@@ -149,6 +149,7 @@ export function createGrpcGateway({
         if (!upstream.readableEnded) fail(Object.assign(new Error('gRPC upstream closed early'), {
           code: 'ERR_GRPC_UPSTREAM_CLOSED',
         }));
+        else upstreamSession?.close();
       });
       upstream.on('end', () => {
         if (stream.destroyed || stream.closed || failed) return;
@@ -157,6 +158,7 @@ export function createGrpcGateway({
           return;
         }
         stream.end();
+        upstreamSession?.close();
       });
       stream.on('data', chunk => { uploadBytes += chunk.length; });
       upstream.on('data', chunk => { downloadBytes += chunk.length; });

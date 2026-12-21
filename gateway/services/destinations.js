@@ -30,6 +30,8 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
 
   function failed(error) {
     if (stopping || retry) return;
+    const failedStream = stream;
+    stream = undefined;
     connected = false;
     streamError = 'Domain collection is unavailable; recent destinations may be incomplete. Check V2Ray LoggerService and gateway logs.';
     logger.warn({ errorCode: error?.code }, 'V2Ray destination log stream disconnected');
@@ -38,6 +40,7 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
       connect();
     }, 5000);
     retry.unref();
+    failedStream?.cancel();
     onChange();
   }
 

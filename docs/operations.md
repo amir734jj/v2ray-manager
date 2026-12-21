@@ -918,14 +918,17 @@ standalone client JSON configs separately if needed.
   and country, plus aggregate proxy upload and download throughput.
   Administrators see an **Online subscriptions** table near the top of the page,
   showing subscription names, connected IPs, open tunnels,
-  upload/download rates, and connection start times. It uses the existing
+  upload/download rates, and connection start times, sorted by subscription name. It uses the existing
   administrator-only `connections` Socket.IO resource for subscription metadata.
   The **Active clients by IP** table lists every subscription currently using
   each IP and each distinct protocol/transport pair, such as `VLESS / WS` and
   `VLESS / gRPC`. Expanded socket rows show the protocol/transport pair and exact subscription alongside its country,
   even when multiple subscriptions share an IP. Subscription names and IP
   associations use the same live feed as the online table; renames are reflected
-  without reconnecting the tunnel.
+  without reconnecting the tunnel. Rows are sorted by subscription name, with
+  IP address as the tie-breaker; shared-IP groups use their first name.
+  Protocol counters are ordered by open socket count, and expanded client
+  connections show the newest connection first.
   On narrow screens, the active-client table scrolls horizontally within its
   wrapper instead of widening the page.
   Administrator-only REST and Socket.IO status snapshots include
