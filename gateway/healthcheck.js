@@ -34,7 +34,7 @@ try {
     ['GATEWAY_PORT', 'WebSocket', checkHttp, true],
     ['GATEWAY_GRPC_PORT', 'gRPC', checkHttp2, process.env.V2RAY_GRPC_HOST],
     ['GATEWAY_HTTPUPGRADE_PORT', 'HTTPUpgrade', checkHttp, process.env.V2RAY_HTTPUPGRADE_HOST],
-    ['GATEWAY_H2_PORT', 'HTTP/2', checkHttp2, process.env.V2RAY_H2_HOST],
+    ['GATEWAY_XHTTP_PORT', 'XHTTP', checkHttp2, process.env.V2RAY_XHTTP_HOST],
   ].filter(([, , , enabled]) => enabled)
     .map(([variable, label, check]) => ({ port: readGatewayPort(variable), label, check }));
   await Promise.all(checks.map(({ port, label, check }) => check(port, label)));

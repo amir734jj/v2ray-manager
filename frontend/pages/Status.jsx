@@ -157,7 +157,7 @@ function SubscriptionNames({ connections, resource }) {
   </>;
 }
 
-const transportLabels = { grpc: 'gRPC', httpupgrade: 'HTTPUpgrade', h2: 'HTTP/2' };
+const transportLabels = { grpc: 'gRPC', httpupgrade: 'HTTPUpgrade', xhttp: 'XHTTP' };
 
 function ConnectionType({ protocol, transport }) {
   return <span class="font-monospace text-nowrap">{protocol.toUpperCase()} / {transportLabels[transport] ?? transport.toUpperCase()}</span>;

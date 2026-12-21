@@ -184,37 +184,34 @@ existing gateway backend to h2c. For rollback, revert to the previous deployment
 original WebSocket profiles remain valid. Remove the new gRPC profiles from
 clients by refreshing subscriptions against that deployment.
 
-## HTTPUpgrade and HTTP/2
+## HTTPUpgrade
 
-Compose enables both transports alongside WebSocket and gRPC by default, using
-the hostnames below. Each has its own gateway listener; WebSocket and gRPC
-listeners, ports, and profiles are unchanged. Outside Compose, set the hostname
-of each transport you want to enable.
+Compose enables HTTPUpgrade alongside WebSocket and gRPC by default. It has
+its own gateway listener; WebSocket and gRPC listeners, ports, and profiles are
+unchanged. Outside Compose, set `V2RAY_HTTPUPGRADE_HOST` to enable it.
 
 | Variable | Compose default hostname | Gateway listener | Profiles added |
 |----------|--------------------------|------------------|----------------|
 | `V2RAY_HTTPUPGRADE_HOST` | `http-upgrade.hesamian.com` | `GATEWAY_HTTPUPGRADE_PORT` (default **53231**, HTTP/1.1) | `<protocol>-httpupgrade` |
-| `V2RAY_H2_HOST` | `h2.hesamian.com` | `GATEWAY_H2_PORT` (default **53232**, h2c) | `<protocol>-h2` |
 
 ```text
 httpupgrade host :443 -> Traefik -> gateway :53231 (HTTP/1.1 Upgrade) -> V2Ray HTTPUpgrade
-h2 host :443          -> Traefik -> gateway :53232 (h2c)              -> V2Ray HTTP/2
 ```
 
-| Protocol | Internal HTTPUpgrade port | Internal HTTP/2 port |
-|----------|---------------------------|----------------------|
-| VLESS | 53225 | 53228 |
-| VMess | 53226 | 53229 |
-| Trojan | 53227 | 53230 |
-| Shadowsocks | Per-subscription, 54000-56999 | Per-subscription, 57000-59999 |
+| Protocol | Internal HTTPUpgrade port |
+|----------|---------------------------|
+| VLESS | 53225 |
+| VMess | 53226 |
+| Trojan | 53227 |
+| Shadowsocks | Per-subscription, 54000-56999 |
 
 Paths are `/<protocol>/<credential>`, like WebSocket. The gateway authorizes the
 path, rewrites it to `/<protocol>`, and forwards it to V2Ray, which independently
 validates the protocol credential. V2Fly's JSON config cannot declare
 HTTPUpgrade inbounds, so the gateway adds them through the HandlerService API on
-first use (recreating them once per gateway start). The HTTP/2 inbounds are
-static in the core template. Shadowsocks uses separate single-user inbounds per
-transport with the same cipher, password, and statistics identity.
+first use (recreating them once per gateway start). Shadowsocks uses separate
+single-user inbounds per transport with the same cipher, password, and
+statistics identity.
 
 Like gRPC, each transport's credentials are synchronized separately: a failure
 blocks only that transport, reports an error, and does not affect WebSocket or
@@ -224,42 +221,62 @@ cover each enabled listener.
 
 **Client support**
 
-- **HTTPUpgrade** behaves like WebSocket without WebSocket framing. Xray-based
-  clients (v2rayNG, v2rayN) and sing-box support it; Xray marks it deprecated
-  but still accepts it. Shadowsocks uses a native `v2rayn://` profile; JSON
-  downloads use Xray's `httpupgradeSettings` format.
-- **HTTP/2** requires TLS with ALPN `h2`. Current **Xray-core has removed the
-  `h2` transport**, so v2rayNG and v2rayN cannot use these profiles. Use a
-  V2Fly-core, sing-box (`http` transport), or mihomo (`h2-opts`) client.
+HTTPUpgrade behaves like WebSocket without WebSocket framing. Xray-based
+clients (v2rayNG, v2rayN) and sing-box support it; Xray marks it deprecated
+but still accepts it. Shadowsocks uses a native `v2rayn://` profile; JSON
+downloads use Xray's `httpupgradeSettings` format.
 
 ### Rollout
 
-1. Point each chosen hostname at this server. For HTTPUpgrade, Cloudflare
-   proxying works with **WebSockets** enabled (same as the WebSocket host).
-   For HTTP/2, use a **DNS-only** record: Cloudflare buffers streaming request
-   bodies, which stalls this transport.
-2. Keep the Compose hostnames or override `V2RAY_HTTPUPGRADE_HOST` and
-   `V2RAY_H2_HOST` with your own hostnames.
-3. HTTPUpgrade: add `https://http-upgrade.hesamian.com:53231` to the gateway's
+1. Point the hostname at this server. Cloudflare proxying works with
+   **WebSockets** enabled (same as the WebSocket host).
+2. Keep the Compose hostname or override `V2RAY_HTTPUPGRADE_HOST`.
+3. Add `https://http-upgrade.hesamian.com:53231` to the gateway's
    Coolify Domains list, using `V2RAY_HTTPUPGRADE_HOST` and
-   `GATEWAY_HTTPUPGRADE_PORT` if overridden. HTTP/2 needs an h2c backend; the
-   Compose labels supply a priority-1000 HTTPS router for `V2RAY_H2_HOST` with
-   `scheme=h2c` on `GATEWAY_H2_PORT`, the same way as gRPC. Coolify's generated
-   Domains route sends HTTP/1.1, which the h2 listener rejects
-   (`Gateway HTTP/2 session rejected` / `ERR_HTTP2_ERROR`). Keep these labels;
-   the gRPC step's **Escape special characters in labels?** = disabled setting
-   also lets Compose expand the h2 variables.
-
+   `GATEWAY_HTTPUPGRADE_PORT` if overridden.
 4. Rebuild and deploy **both v2ray and gateway**, then have clients refresh
    their subscriptions. New profiles are appended after the WebSocket and gRPC
    profiles. In **Subscriptions**, open **Show downloads and QR codes** to get
    the subscription QR code or a per-profile link, QR code, and JSON download.
 
-To disable a transport in Compose, explicitly set its hostname to an empty
-value (for example, `V2RAY_H2_HOST=` in the Compose `.env`) and redeploy. Unsetting
-the variable in Compose restores its default hostname. Outside Compose, omit
-the variable to disable the transport. Its profiles disappear on the next
-subscription refresh.
+To disable HTTPUpgrade in Compose, explicitly set `V2RAY_HTTPUPGRADE_HOST=` and
+redeploy. Unsetting the variable in Compose restores its default hostname.
+Outside Compose, omit the variable to disable the transport. Its profiles
+disappear on the next subscription refresh.
+
+## XHTTP stream-one
+
+Each subscription adds XHTTP profiles over HTTP/2 and HTTP/3 for VLESS, VMess,
+Trojan, and Shadowsocks. Use a current Xray-based client; the two profiles differ
+by their TLS ALPN. Import the subscription or use the individual downloads.
+This listener implements `stream-one` only; set the mode explicitly when
+configuring a client by hand.
+
+Both versions use the same public hostname and port 443. Traefik terminates
+TLS and QUIC and forwards both versions over h2c to the gateway. The gateway
+authorizes and tracks the stream and passes the proxy protocol bytes to private
+V2Fly TCP inbounds. IP limits, revocation, and traffic accounting apply as they
+do to other transports; live connections appear as **XHTTP**.
+
+1. Point `xhttp.hesamian.com` (or `V2RAY_XHTTP_HOST`) at Traefik. If using
+   Cloudflare DNS, use **DNS only** so Traefik handles the streaming connection.
+2. Keep the Compose XHTTP router labels. They route the public hostname through
+   Traefik's `https` entry point to `GATEWAY_XHTTP_PORT` (default **53233**) with
+   `scheme=h2c`. Keep **Escape special characters in labels?** disabled so
+   Compose can expand the hostname and port. Don't point Traefik directly at
+   the V2Fly inbounds.
+3. For HTTP/3, enable HTTP/3 on Traefik's `https` entry point and make sure
+   **UDP 443** is published on the Traefik container and reachable through the
+   server firewall, in addition to TCP 443. Streams from both versions must
+   reach the same h2c backend without request or response buffering. If UDP
+   443 is blocked on a client's network, use the HTTP/2 profile.
+4. Rebuild and deploy both services. Check `/healthz`, then test a real transfer
+   with each profile and verify the external HTTP version in Traefik. A health
+   response alone does not validate XHTTP data transfer or QUIC connectivity.
+
+V2Fly's XHTTP inbounds are provisioned by the gateway over the private
+management API: TCP 53234 (VLESS), 53235 (VMess), 53236 (Trojan), and 57000–59999
+for per-subscription Shadowsocks inbounds. These are not public ports.
 
 ## Tunnel diagnostics
 

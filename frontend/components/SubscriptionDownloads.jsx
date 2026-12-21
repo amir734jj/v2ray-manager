@@ -3,9 +3,11 @@ import QRCode from 'qrcode';
 import { api, errorMessage } from '../api.js';
 
 function profileLabel(key) {
-  const [protocol, transport] = key.split('-');
+  const [protocol, transport, alpn] = key.split('-');
   if (transport === 'httpupgrade') return `${protocol.toUpperCase()} / HTTPUpgrade`;
-  if (transport === 'h2') return `${protocol.toUpperCase()} / HTTP/2`;
+  if (transport === 'xhttp' && (alpn === 'h2' || alpn === 'h3')) {
+    return `${protocol.toUpperCase()} / XHTTP (HTTP/${alpn === 'h2' ? '2' : '3'})`;
+  }
   return key.toUpperCase();
 }
 
@@ -85,8 +87,6 @@ export default function SubscriptionDownloads({ connection }) {
         : profiles && <p class="small text-body-secondary mt-2">
           Shadowsocks WebSocket links require v2ray-plugin. Shadowsocks gRPC uses a native v2rayNG/v2rayN profile;
           other clients can use its JSON download. v2rayNG users should import the subscription URL.
-          {profiles.some(({ protocol }) => protocol.endsWith('-h2')) && <> HTTP/2 (h2) profiles need a V2Fly-core,
-            sing-box, or mihomo client; current Xray-based clients (v2rayNG, v2rayN) removed h2 support.</>}
         </p>}
     </>}
   </div>;

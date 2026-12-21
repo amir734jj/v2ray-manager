@@ -138,63 +138,6 @@
       }
     },
     {
-      "tag": "vless-h2-53228",
-      "listen": "0.0.0.0",
-      "port": 53228,
-      "protocol": "vless",
-      "sniffing": {
-        "enabled": true,
-        "destOverride": ["http", "tls"],
-        "metadataOnly": false
-      },
-      "settings": {
-        "clients": [],
-        "decryption": "none"
-      },
-      "streamSettings": {
-        "network": "h2",
-        "security": "none",
-        "httpSettings": { "path": "/vless" }
-      }
-    },
-    {
-      "tag": "vmess-h2-53229",
-      "listen": "0.0.0.0",
-      "port": 53229,
-      "protocol": "vmess",
-      "sniffing": {
-        "enabled": true,
-        "destOverride": ["http", "tls"],
-        "metadataOnly": false
-      },
-      "settings": {
-        "clients": [],
-        "disableInsecureEncryption": true
-      },
-      "streamSettings": {
-        "network": "h2",
-        "security": "none",
-        "httpSettings": { "path": "/vmess" }
-      }
-    },
-    {
-      "tag": "trojan-h2-53230",
-      "listen": "0.0.0.0",
-      "port": 53230,
-      "protocol": "trojan",
-      "sniffing": {
-        "enabled": true,
-        "destOverride": ["http", "tls"],
-        "metadataOnly": false
-      },
-      "settings": { "clients": [] },
-      "streamSettings": {
-        "network": "h2",
-        "security": "none",
-        "httpSettings": { "path": "/trojan" }
-      }
-    },
-    {
       "tag": "management-api-inbound",
       "listen": "0.0.0.0",
       "port": 10085,

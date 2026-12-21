@@ -5,7 +5,7 @@ export const protocols = Object.keys(protocolPorts);
 export const shadowsocksMethod = 'aes-256-gcm';
 export const grpcProtocolPorts = { vless: 53221, vmess: 53223, trojan: 53224 };
 export const httpUpgradeProtocolPorts = { vless: 53225, vmess: 53226, trojan: 53227 };
-export const h2ProtocolPorts = { vless: 53228, vmess: 53229, trojan: 53230 };
+export const xhttpProtocolPorts = { vless: 53234, vmess: 53235, trojan: 53236 };
 const dnsAddresses = ['1.1.1.1', '8.8.8.8'];
 const clientDnsTag = 'proxy-dns';
 
@@ -216,69 +216,81 @@ function grpcProfile(connection, protocol, host) {
   };
 }
 
-const httpTransports = {
-  httpupgrade: {
-    alpn: 'http/1.1',
-    streamSettings: (host, path) => ({ network: 'httpupgrade', httpupgradeSettings: { path, host } }),
-  },
-  h2: {
-    alpn: 'h2',
-    streamSettings: (host, path) => ({ network: 'h2', httpSettings: { host: [host], path } }),
-  },
-};
+const httpUpgradeAlpn = 'http/1.1';
 
 export function createHttpUpgradeProfiles(connection, host) {
-  return createHttpTransportProfiles(connection, host, 'httpupgrade');
-}
-
-export function createH2Profiles(connection, host) {
-  return createHttpTransportProfiles(connection, host, 'h2');
-}
-
-function createHttpTransportProfiles(connection, host, transport) {
   validateHost(host);
-  return Object.fromEntries(protocols.map(protocol => [protocol, httpTransportProfile(connection, protocol, host, transport)]));
+  return Object.fromEntries(protocols.map(protocol => [protocol, httpUpgradeProfile(connection, protocol, host)]));
 }
 
-// v2ray-tools has no HTTPUpgrade or Shadowsocks HTTP/2 share format, so links are completed here.
-function httpTransportLink(options, transport, host, path) {
-  const { alpn } = httpTransports[transport];
+// v2ray-tools does not fully encode HTTPUpgrade links.
+function nativeShadowsocksLink(options, host, path, mode) {
+  const { network, tlsSettings } = options.streamSettings;
+  const profile = {
+    IndexId: options.tag, ConfigType: 3, Remarks: options.tag, Address: options.address, Port: options.port,
+    Password: options.inbound.settings.password, Network: network, StreamSecurity: 'tls', Sni: host,
+    AllowInsecure: 'false', Alpn: tlsSettings.alpn[0],
+    ProtoExtraObj: { SsMethod: options.inbound.settings.method },
+    TransportExtraObj: { Host: host, Path: path, ...(mode && { XhttpMode: mode }) },
+  };
+  return `v2rayn://${Buffer.from(JSON.stringify(profile)).toString('base64url')}`;
+}
+
+function httpUpgradeLink(options, host, path) {
   const { protocol } = options.inbound;
   if (protocol === 'shadowsocks') {
-    const profile = {
-      IndexId: options.tag,
-      ConfigType: 3,
-      Remarks: options.tag,
-      Address: options.address,
-      Port: options.port,
-      Password: options.inbound.settings.password,
-      Network: transport,
-      StreamSecurity: 'tls',
-      Sni: host,
-      AllowInsecure: 'false',
-      Alpn: alpn,
-      ProtoExtraObj: { SsMethod: options.inbound.settings.method },
-      TransportExtraObj: { Host: host, Path: path },
-    };
-    return `v2rayn://${Buffer.from(JSON.stringify(profile)).toString('base64url')}`;
+    return nativeShadowsocksLink(options, host, path);
   }
   const link = createConnectionUrl(options);
   if (protocol === 'vmess') {
     const profile = JSON.parse(Buffer.from(link.slice('vmess://'.length), 'base64').toString('utf8'));
-    Object.assign(profile, { host, path, alpn });
+    Object.assign(profile, { host, path, alpn: httpUpgradeAlpn });
     return `vmess://${Buffer.from(JSON.stringify(profile)).toString('base64')}`;
   }
   const url = new URL(link);
   url.searchParams.set('path', path);
   url.searchParams.set('host', host);
-  url.searchParams.set('alpn', alpn);
+  url.searchParams.set('alpn', httpUpgradeAlpn);
   return url.href;
 }
 
-function httpTransportProfile(connection, protocol, host, transport) {
+function httpUpgradeProfile(connection, protocol, host) {
   const path = `/${protocol}/${connection.credential}`;
-  const tag = `${protocol}-${transport}-${connection.id.slice(0, 8)}`;
-  const options = {
+  const tag = `${protocol}-httpupgrade-${connection.id.slice(0, 8)}`;
+  const options = streamingClientOptions(connection, protocol, host, tag, httpUpgradeAlpn, {
+    network: 'httpupgrade', httpupgradeSettings: { path, host },
+  });
+  return { link: httpUpgradeLink(options, host, path), config: streamingClientConfig(options) };
+}
+
+export function createXhttpProfiles(connection, host) {
+  validateHost(host);
+  return Object.fromEntries(['h2', 'h3'].flatMap(alpn => protocols.map(protocol => {
+    const key = `${protocol}-xhttp-${alpn}`;
+    const tag = `${key}-${connection.id.slice(0, 8)}`;
+    const path = `/${protocol}/${connection.credential}/`;
+    const mode = 'stream-one';
+    const options = streamingClientOptions(connection, protocol, host, tag, alpn, {
+      network: 'xhttp', xhttpSettings: { host, path, mode },
+    });
+    let link;
+    if (protocol === 'shadowsocks') {
+      link = nativeShadowsocksLink(options, host, path, mode);
+    } else {
+      const url = new URL(`${protocol}://${connection.credential}@${host}:443`);
+      url.hash = tag;
+      url.search = new URLSearchParams({
+        type: 'xhttp', security: 'tls', sni: host, alpn, host, path, mode,
+        ...(protocol === 'vless' && { encryption: 'none' }),
+      }).toString();
+      link = url.href;
+    }
+    return [key, { link, config: streamingClientConfig(options) }];
+  })));
+}
+
+function streamingClientOptions(connection, protocol, host, tag, alpn, transportSettings) {
+  return {
     inbound: {
       protocol,
       settings: protocol === 'shadowsocks'
@@ -287,30 +299,30 @@ function httpTransportProfile(connection, protocol, host, transport) {
     },
     address: host, port: 443, tag,
     streamSettings: {
-      ...httpTransports[transport].streamSettings(host, path),
+      ...transportSettings,
       security: 'tls',
-      tlsSettings: { serverName: host, alpn: [httpTransports[transport].alpn] },
+      tlsSettings: { serverName: host, alpn: [alpn] },
     },
   };
+}
+
+function streamingClientConfig(options) {
   return {
-    link: httpTransportLink(options, transport, host, path),
-    config: {
-      inbounds: [{
-        listen: '127.0.0.1', port: 10808, protocol: 'socks', settings: { udp: true },
-        sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },
-      }],
-      outbounds: [
-        createOutbound({ ...options, tag: 'proxy' }),
-        { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' },
+    inbounds: [{
+      listen: '127.0.0.1', port: 10808, protocol: 'socks', settings: { udp: true },
+      sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },
+    }],
+    outbounds: [
+      createOutbound({ ...options, tag: 'proxy' }),
+      { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' },
+    ],
+    dns: { tag: clientDnsTag, servers: dnsAddresses.map(address => `https://${address}/dns-query`) },
+    routing: {
+      domainStrategy: 'IPIfNonMatch',
+      rules: [
+        { type: 'field', inboundTag: [clientDnsTag], outboundTag: 'proxy' },
+        { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
       ],
-      dns: { tag: clientDnsTag, servers: dnsAddresses.map(address => `https://${address}/dns-query`) },
-      routing: {
-        domainStrategy: 'IPIfNonMatch',
-        rules: [
-          { type: 'field', inboundTag: [clientDnsTag], outboundTag: 'proxy' },
-          { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
-        ],
-      },
     },
   };
 }

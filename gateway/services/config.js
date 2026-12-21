@@ -2,7 +2,7 @@ const gatewayPortDefaults = {
   GATEWAY_PORT: 53217,
   GATEWAY_GRPC_PORT: 53222,
   GATEWAY_HTTPUPGRADE_PORT: 53231,
-  GATEWAY_H2_PORT: 53232,
+  GATEWAY_XHTTP_PORT: 53233,
 };
 
 export function parsePort(value, name) {

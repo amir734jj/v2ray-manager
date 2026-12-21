@@ -8,7 +8,7 @@ import { logUpstreamTraffic } from './upstream-traffic.js';
 import { createTunnelDiagnostics } from './diagnostics.js';
 import { createGrpcGateway } from './grpc.js';
 import { createHttpUpgradeGateway } from './httpupgrade.js';
-import { createH2Gateway } from './h2.js';
+import { createXhttpGateway } from './xhttp.js';
 import { createTrafficMeter } from '../services/traffic.js';
 import { protocols } from '@v2ray-manager/generator';
 
@@ -22,7 +22,6 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
   const measurements = new WeakMap();
   const grpcTraffic = logTraffic ? new Map(protocols.map(protocol => [protocol, createTrafficMeter()])) : null;
   const transportTraffic = logTraffic ? new Map() : null;
-  const transportGateways = [];
   function transportMeters(transport) {
     if (!transportTraffic) return null;
     const meters = new Map(protocols.map(protocol => [protocol, createTrafficMeter()]));
@@ -34,6 +33,8 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
   let stopUpstreamTraffic;
   let stopEventLoopDiagnostics;
   let grpcGateway;
+  let httpUpgradeGateway;
+  let xhttpGateway;
 
   proxy.on('proxyReqWs', (request, incomingRequest) => {
     wsConnections.get(incomingRequest)?.diagnostics?.request(request);
@@ -90,20 +91,18 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
       return grpcGateway.server;
     },
     createHttpUpgradeServer({ tunnels, upstreamPorts }) {
-      const gateway = createHttpUpgradeGateway({
+      httpUpgradeGateway = createHttpUpgradeGateway({
         upstreamHost, upstreamPorts, tunnels, sockets, tunnelSockets, blocklist, logger, diagnostics, trustProxy, trustCloudflareHeaders,
         traffic: transportMeters('httpupgrade'), measurements,
       });
-      transportGateways.push(gateway);
-      return gateway.server;
+      return httpUpgradeGateway.server;
     },
-    createH2Server({ tunnels, upstreamPorts }) {
-      const gateway = createH2Gateway({
+    createXhttpServer({ tunnels, upstreamPorts }) {
+      xhttpGateway = createXhttpGateway({
         upstreamHost, upstreamPorts, tunnels, sockets, tunnelSockets, blocklist, logger, diagnostics, trustProxy, trustCloudflareHeaders,
-        traffic: transportMeters('h2'), measurements,
+        traffic: transportMeters('xhttp'), measurements,
       });
-      transportGateways.push(gateway);
-      return gateway.server;
+      return xhttpGateway.server;
     },
     attach(server, { tunnels }) {
       stopEventLoopDiagnostics = diagnostics.watchEventLoop();
@@ -126,7 +125,8 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
         socket.destroy();
       }
       grpcGateway?.stop();
-      for (const gateway of transportGateways) gateway.stop();
+      httpUpgradeGateway?.stop();
+      xhttpGateway?.stop();
     },
     close() {
       proxy.close();

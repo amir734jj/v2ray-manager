@@ -19,16 +19,22 @@ const grpcPort = readGatewayPort('GATEWAY_GRPC_PORT');
 if (grpcHost && grpcPort === listenPort) throw new Error('GATEWAY_GRPC_PORT must differ from GATEWAY_PORT');
 const httpUpgradeHost = process.env.V2RAY_HTTPUPGRADE_HOST || undefined;
 const httpUpgradePort = readGatewayPort('GATEWAY_HTTPUPGRADE_PORT');
-const h2Host = process.env.V2RAY_H2_HOST || undefined;
-const h2Port = readGatewayPort('GATEWAY_H2_PORT');
-const enabledPorts = [
-  ['GATEWAY_PORT', listenPort], grpcHost && ['GATEWAY_GRPC_PORT', grpcPort],
-  httpUpgradeHost && ['GATEWAY_HTTPUPGRADE_PORT', httpUpgradePort], h2Host && ['GATEWAY_H2_PORT', h2Port],
-].filter(Boolean);
-for (const [name, port] of enabledPorts) {
-  if (name === 'GATEWAY_PORT' || name === 'GATEWAY_GRPC_PORT') continue;
-  const conflict = enabledPorts.find(([other, otherPort]) => other !== name && otherPort === port);
-  if (conflict) throw new Error(`${name} must differ from ${conflict[0]}`);
+const xhttpHost = process.env.V2RAY_XHTTP_HOST || undefined;
+const xhttpPort = readGatewayPort('GATEWAY_XHTTP_PORT');
+if (httpUpgradeHost && httpUpgradePort === listenPort) {
+  throw new Error('GATEWAY_HTTPUPGRADE_PORT must differ from GATEWAY_PORT');
+}
+if (httpUpgradeHost && grpcHost && httpUpgradePort === grpcPort) {
+  throw new Error('GATEWAY_HTTPUPGRADE_PORT must differ from GATEWAY_GRPC_PORT');
+}
+if (xhttpHost) {
+  for (const [name, port] of [
+    ['GATEWAY_PORT', listenPort],
+    ...(grpcHost ? [['GATEWAY_GRPC_PORT', grpcPort]] : []),
+    ...(httpUpgradeHost ? [['GATEWAY_HTTPUPGRADE_PORT', httpUpgradePort]] : []),
+  ]) {
+    if (xhttpPort === port) throw new Error(`GATEWAY_XHTTP_PORT must differ from ${name}`);
+  }
 }
 const upstreamHost = process.env.V2RAY_UPSTREAM_HOST ?? 'v2ray';
 const trustCloudflareHeaders = process.env.GATEWAY_TRUST_CLOUDFLARE_HEADERS ?? 'auto';
@@ -59,7 +65,7 @@ let tunnels;
 let server;
 let grpcServer;
 let httpUpgradeServer;
-let h2Server;
+let xhttpServer;
 try {
   proxyDiscovery = await discoverTrustedProxies(logger);
   gatewayProxy = createGatewayProxy({
@@ -84,7 +90,7 @@ try {
     host: process.env.V2RAY_HOST,
     grpcHost,
     httpUpgradeHost,
-    h2Host,
+    xhttpHost,
     logger,
     onChange: () => gatewayEvents.emit('connections'),
     disconnect: gatewayProxy.disconnectTunnel,
@@ -139,12 +145,12 @@ if (httpUpgradeHost) {
     logger.info({ transport: 'httpupgrade', port: httpUpgradePort }, `HTTPUpgrade gateway listening on port ${httpUpgradePort}`);
   });
 }
-if (h2Host) {
-  registerTransport('h2');
-  h2Server = gatewayProxy.createH2Server({ tunnels });
-  h2Server.on('error', serverError);
-  h2Server.listen(h2Port, '0.0.0.0', () => {
-    logger.info({ transport: 'h2', port: h2Port }, `HTTP/2 gateway listening on port ${h2Port}`);
+if (xhttpHost) {
+  registerTransport('xhttp');
+  xhttpServer = gatewayProxy.createXhttpServer({ tunnels });
+  xhttpServer.on('error', serverError);
+  xhttpServer.listen(xhttpPort, '0.0.0.0', () => {
+    logger.info({ transport: 'xhttp', port: xhttpPort }, `XHTTP gateway listening on port ${xhttpPort}`);
   });
 }
 
@@ -157,7 +163,7 @@ async function shutdown() {
   shuttingDown = true;
   proxyDiscovery?.close();
   gatewayProxy?.stop();
-  await Promise.all([server, grpcServer, httpUpgradeServer, h2Server].filter(Boolean).map(listener =>
+  await Promise.all([server, grpcServer, httpUpgradeServer, xhttpServer].filter(Boolean).map(listener =>
     new Promise(resolve => listener.close(error => {
       if (error) {
         logger.error({ err: error }, 'Gateway shutdown error');

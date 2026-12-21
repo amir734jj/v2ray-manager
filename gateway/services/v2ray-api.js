@@ -2,7 +2,7 @@ import grpc from '@grpc/grpc-js';
 import protobuf from 'protobufjs';
 import lodash from 'lodash';
 import { fileURLToPath } from 'node:url';
-import { protocolPorts, protocols, grpcProtocolPorts, httpUpgradeProtocolPorts, h2ProtocolPorts } from '@v2ray-manager/generator';
+import { protocolPorts, protocols, grpcProtocolPorts, httpUpgradeProtocolPorts, xhttpProtocolPorts } from '@v2ray-manager/generator';
 
 const root = protobuf.loadSync(fileURLToPath(new URL('./v2ray-api.proto', import.meta.url)));
 const namespace = 'v2ray.core.app.proxyman.command';
@@ -40,21 +40,18 @@ const missingInbound = 'not enough information for making a decision';
 const httpTransports = {
   httpupgrade: {
     ports: httpUpgradeProtocolPorts,
-    dynamicInbounds: true,
     shadowsocksPorts: { from: 54000, to: 57000 },
     protocolName: 'httpupgrade',
     settings: path => typedMessage('v2ray.core.transport.internet.request.httpupgrade.Config',
       encode('HttpUpgradeConfig', { path })),
   },
-  h2: {
-    ports: h2ProtocolPorts,
-    dynamicInbounds: false,
+  xhttp: {
+    ports: xhttpProtocolPorts,
     shadowsocksPorts: { from: 57000, to: 60000 },
-    protocolName: 'http',
-    settings: path => typedMessage('v2ray.core.transport.internet.http.Config', encode('HttpConfig', { path })),
+    protocolName: 'tcp',
   },
 };
-export const httpTransportNames = Object.keys(httpTransports);
+const httpTransportNames = Object.keys(httpTransports);
 const inboundProxySettings = {
   vless: () => typedMessage('v2ray.core.proxy.vless.inbound.Config', encode('VlessInboundConfig', { decryption: 'none' })),
   vmess: () => typedMessage('v2ray.core.proxy.vmess.inbound.Config',
@@ -67,7 +64,7 @@ function httpTransportReceiver(transport, port, path) {
   return typedMessage('v2ray.core.app.proxyman.ReceiverConfig', encode('ReceiverConfig', {
     portRange: { from: port, to: port },
     listen: { ip: Buffer.from([0, 0, 0, 0]) },
-    streamSettings: { protocolName, transportSettings: [{ protocolName, settings: settings(path) }] },
+    streamSettings: { protocolName, ...(settings && { transportSettings: [{ protocolName, settings: settings(path) }] }) },
     sniffingSettings: { enabled: true, destinationOverride: ['http', 'tls'] },
   }));
 }
@@ -308,7 +305,7 @@ export function createV2rayApi(address) {
       if (!httpTransports[transport]) throw new TypeError('Unsupported tunnel transport');
       if (protocol === 'shadowsocks') return addTransportShadowsocks(transport, connection);
       const key = `${protocol}:${transport}:${connection.id}`;
-      if (httpTransports[transport].dynamicInbounds) await ensureSharedInbound(transport, protocol);
+      await ensureSharedInbound(transport, protocol);
       if (users.get(key) === connection.credential) return;
       await addUser(protocol, connection, transport);
       users.set(key, connection.credential);
@@ -319,7 +316,7 @@ export function createV2rayApi(address) {
       const key = `${protocol}:${transport}:${connection.id}`;
       if (users.get(key) === null) return;
       // A shared inbound not yet created by this gateway has no users; creating it starts empty.
-      if (!httpTransports[transport].dynamicInbounds || sharedInbounds.has(`${transport}:${protocol}`)) {
+      if (sharedInbounds.has(`${transport}:${protocol}`)) {
         await alter(protocol, 'RemoveUserOperation', { email: `connection-${connection.id}` },
           `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User connection-${connection.id} not found.`, transport);
       }

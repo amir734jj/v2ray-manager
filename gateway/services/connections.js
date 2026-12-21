@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createH2Profiles, createHttpUpgradeProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
+import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
 import { publicConnection } from '../database/postgres/tunnel-connections.js';
 import { parseTunnelPath } from '../proxy/paths.js';
 import { isIpLimitReached } from '../proxy/sockets.js';
@@ -60,15 +60,17 @@ function subscriptionConfig(connection) {
 }
 
 const extraTransports = {
-  httpupgrade: { label: 'HTTPUpgrade', createProfiles: createHttpUpgradeProfiles },
-  h2: { label: 'HTTP/2', createProfiles: createH2Profiles },
+  httpupgrade: { label: 'HTTPUpgrade' },
+  xhttp: { label: 'XHTTP' },
 };
 
-function extraTransportProfiles(connection, transportHosts = {}) {
-  return Object.entries(extraTransports).flatMap(([transport, { createProfiles }]) => (transportHosts[transport]
-    ? Object.entries(createProfiles(connection, transportHosts[transport]))
-      .map(([protocol, profile]) => ({ key: `${protocol}-${transport}`, ...profile }))
-    : []));
+function extraTransportProfiles(connection, { httpupgrade, xhttp } = {}) {
+  const profiles = httpupgrade ? Object.entries(createHttpUpgradeProfiles(connection, httpupgrade))
+    .map(([protocol, profile]) => ({ key: `${protocol}-httpupgrade`, ...profile })) : [];
+  if (xhttp) {
+    for (const [key, profile] of Object.entries(createXhttpProfiles(connection, xhttp))) profiles.push({ key, ...profile });
+  }
+  return profiles;
 }
 
 function subscriptionProfiles(connection, host, client = '', grpcHost, transportHosts) {
@@ -87,10 +89,10 @@ export function subscriptionContent(connection, host, client = '', grpcHost, tra
   return Buffer.from(lodash.map(subscriptionProfiles(connection, host, client, grpcHost, transportHosts), 'link').join('\n') + '\n').toString('base64');
 }
 
-export function createConnectionService({ connections, api, host, grpcHost, httpUpgradeHost, h2Host, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
+export function createConnectionService({ connections, api, host, grpcHost, httpUpgradeHost, xhttpHost, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
   validateHost(host);
   if (grpcHost) validateHost(grpcHost);
-  const transportHosts = lodash.pickBy({ httpupgrade: httpUpgradeHost, h2: h2Host });
+  const transportHosts = lodash.pickBy({ httpupgrade: httpUpgradeHost, xhttp: xhttpHost });
   for (const transportHost of Object.values(transportHosts)) validateHost(transportHost);
   const enabledTransports = Object.keys(transportHosts);
   const transportCredentials = new Map(enabledTransports.map(transport => [transport, new Map()]));
