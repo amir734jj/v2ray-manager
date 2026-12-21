@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
 import { errorMessage } from '../api.js';
 import Table from './Table.jsx';
@@ -95,7 +96,8 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
             <select id="diagnostic-subscription" class="form-select" value={subscription}
               onChange={event => setSubscription(event.currentTarget.value)}>
               <option value="">All subscriptions / unassigned attempts</option>
-              {[...names].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              {lodash.sortBy([...names], ([, name]) => name.toLowerCase(), ([id]) => id)
+                .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </div>
           <button class="btn btn-outline-secondary flex-shrink-0" onClick={copy}>

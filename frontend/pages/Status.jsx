@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 import { Link } from 'preact-router/match';
+import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
 import { api, errorMessage } from '../api.js';
 import Table from '../components/Table.jsx';
@@ -11,7 +12,11 @@ import TunnelDiagnostics from '../components/TunnelDiagnostics.jsx';
 import { useResource } from '../useResource.js';
 
 function Counters({ rows, countries = false }) {
-  const visibleRows = rows.filter(row => row.active !== 0 || row.total !== 0 || row.errors !== 0);
+  const visibleRows = lodash.orderBy(
+    rows.filter(row => row.active !== 0 || row.total !== 0 || row.errors !== 0),
+    countries ? ['total', 'code'] : ['active', 'protocol', 'transport'],
+    countries ? ['desc', 'asc'] : ['desc', 'asc', 'asc'],
+  );
   return <Table headings={[countries ? 'Country' : 'Protocol', countries ? 'Code' : 'Transport', 'Open client sockets', 'Connection attempts', 'Proxy failures']}>
     {visibleRows.map(row => <tr key={countries ? row.code : `${row.protocol}-${row.transport}`}>
       <th scope="row" class={countries ? undefined : 'font-monospace'}>{countries ? row.name : row.protocol}</th>
@@ -39,7 +44,11 @@ function IpLocation({ details, countries }) {
 
 function OnlineSubscriptions({ resource }) {
   const { data, error, loading } = resource;
-  const online = data ? data.connections.filter(connection => connection.gateway.openTunnels > 0) : [];
+  const online = lodash.sortBy(
+    data ? data.connections.filter(connection => connection.gateway.openTunnels > 0) : [],
+    connection => connection.name.toLowerCase(),
+    'id',
+  );
 
   return <section class="mb-4" aria-labelledby="online-subscriptions">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -168,6 +177,13 @@ function StatusContent({ user, subscriptionResource }) {
       subscriptionsByIp.get(ip).push(connection);
     }
   }
+  for (const [ip, connections] of subscriptionsByIp) {
+    subscriptionsByIp.set(ip, lodash.sortBy(connections, connection => connection.name.toLowerCase(), 'id'));
+  }
+  const clientGroups = user.admin
+    ? lodash.sortBy(status?.clientGroups ?? [], group => !subscriptionsByIp.has(group.ip),
+      group => subscriptionsByIp.get(group.ip)?.[0]?.name.toLowerCase() ?? '', 'ip')
+    : status?.clientGroups ?? [];
   const clientColumns = 8 + (user.admin ? 1 : 0) + (user.admin && status?.blocklistAvailable ? 1 : 0);
 
   async function block(ip) {
@@ -243,9 +259,9 @@ function StatusContent({ user, subscriptionResource }) {
         {' '}{status.clientDetails.omitted} sockets are omitted from IP groups; protocol and country totals still include every socket.
       </div>}
       <p class="text-body-secondary">One group per IP, not per person or device. Expand to see sockets. User-Agent may be missing or spoofed and does not reliably identify a device model.</p>
-      {user.admin && <p class="text-body-secondary">Subscriptions lists every subscription currently using each IP. Expand a row to see the subscription associated with each connection.</p>}
+      {user.admin && <p class="text-body-secondary">Subscriptions lists every subscription currently using each IP. Rows are sorted by subscription name; shared IPs use their first name, and IP address breaks ties. Expand a row to see the subscription associated with each connection.</p>}
       <Table className="active-clients-table" headings={['IP address', ...(user.admin ? ['Subscriptions'] : []), 'Location', 'ISP / Network', 'Protocol / Transport', status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets', 'Upload', 'Download', 'Details', ...(user.admin && status.blocklistAvailable ? ['Actions'] : [])]}>
-        {status.clientGroups.map(group => <Fragment key={group.ip}>
+        {clientGroups.map(group => <Fragment key={group.ip}>
           <tr>
             <th scope="row" class="font-monospace">{group.ip}</th>
             {user.admin && <td><SubscriptionNames connections={subscriptionsByIp.get(group.ip) ?? []}
@@ -287,7 +303,8 @@ function StatusContent({ user, subscriptionResource }) {
               </Fragment>)}
             </dl>}
             <Table headings={['Connection ID', ...(user.admin ? ['Subscription'] : []), 'Protocol / Transport', 'Country', 'Upload', 'Download', 'Reported client (User-Agent)', 'Connected since (UTC)', 'Open for (seconds)']}>
-              {status.clients.filter(client => client.ip === group.ip).map(client => <tr key={client.connectionId}>
+              {lodash.orderBy(status.clients.filter(client => client.ip === group.ip),
+                ['connectedAt', 'connectionId'], ['desc', 'asc']).map(client => <tr key={client.connectionId}>
                 <th scope="row" class="font-monospace text-break">{client.connectionId}</th>
                 {user.admin && <td><SubscriptionNames
                   connections={subscriptionsById.has(client.subscriptionId) ? [subscriptionsById.get(client.subscriptionId)] : []}
