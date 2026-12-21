@@ -242,20 +242,13 @@ cover each enabled listener.
    `V2RAY_H2_HOST` with your own hostnames.
 3. HTTPUpgrade: add `https://http-upgrade.hesamian.com:53231` to the gateway's
    Coolify Domains list, using `V2RAY_HTTPUPGRADE_HOST` and
-   `GATEWAY_HTTPUPGRADE_PORT` if overridden. HTTP/2 needs an h2c backend, so add
-   these Traefik labels to the gateway service (replace the hostname if
-   overridden):
-
-   ```yaml
-   - traefik.http.routers.v2ray-manager-h2.rule=Host(`h2.hesamian.com`)
-   - traefik.http.routers.v2ray-manager-h2.priority=1000
-   - traefik.http.routers.v2ray-manager-h2.entrypoints=https
-   - traefik.http.routers.v2ray-manager-h2.tls=true
-   - traefik.http.routers.v2ray-manager-h2.tls.certresolver=letsencrypt
-   - traefik.http.routers.v2ray-manager-h2.service=v2ray-manager-h2
-   - traefik.http.services.v2ray-manager-h2.loadbalancer.server.port=${GATEWAY_H2_PORT-53232}
-   - traefik.http.services.v2ray-manager-h2.loadbalancer.server.scheme=h2c
-   ```
+   `GATEWAY_HTTPUPGRADE_PORT` if overridden. HTTP/2 needs an h2c backend; the
+   Compose labels supply a priority-1000 HTTPS router for `V2RAY_H2_HOST` with
+   `scheme=h2c` on `GATEWAY_H2_PORT`, the same way as gRPC. Coolify's generated
+   Domains route sends HTTP/1.1, which the h2 listener rejects
+   (`Gateway HTTP/2 session rejected` / `ERR_HTTP2_ERROR`). Keep these labels;
+   the gRPC step's **Escape special characters in labels?** = disabled setting
+   also lets Compose expand the h2 variables.
 
 4. Rebuild and deploy **both v2ray and gateway**, then have clients refresh
    their subscriptions. New profiles are appended after the WebSocket and gRPC
