@@ -17,7 +17,8 @@ Client :443 -> Cloudflare -> Coolify -> gateway -> V2Ray
    ```
 
    The database user needs permission to create and update tables and indexes.
-2. Attach the public WebSocket hostname to **gateway port 53217**, not V2Ray.
+2. Attach the public WebSocket hostname to **`GATEWAY_PORT` (default 53217)** on
+   the gateway, not V2Ray.
    For gRPC, follow the separate
    [deployment instructions](./docs/operations.md#grpc-alongside-websocket).
 3. Enable Cloudflare proxying and WebSockets with **Full (strict)** TLS and a
@@ -42,13 +43,18 @@ and set a concurrent public-IP limit (`0` means unlimited). Shared public IPs
 count together; an IP limit is not a device limit.
 
 Each subscription offers WebSocket profiles and, when `V2RAY_GRPC_HOST` is
-configured, gRPC profiles. Current v2rayNG users should import the subscription
-URL for Shadowsocks; other clients may require `v2ray-plugin` for WebSocket or
-native-profile/JSON support for gRPC. Downloads and QR codes contain private
-credentials and should be shared only with the intended user.
+configured, gRPC profiles. Compose also enables HTTPUpgrade at
+`http-upgrade.hesamian.com` and HTTP/2 at `h2.hesamian.com` by default. HTTP/2
+needs a V2Fly-core, sing-box, or mihomo client. Current v2rayNG users should
+import the subscription URL for Shadowsocks; other clients may require
+`v2ray-plugin` for WebSocket or native-profile/JSON support for gRPC.
+**Show downloads and QR codes** provides the subscription QR code and individual
+links, QR codes, and JSON for each enabled transport. Share these only with
+the intended user.
 
 See [subscription management](./docs/operations.md#independent-subscriptions-and-live-controls),
-[gRPC setup](./docs/operations.md#grpc-alongside-websocket), and
+[gRPC setup](./docs/operations.md#grpc-alongside-websocket),
+[HTTPUpgrade and HTTP/2 setup](./docs/operations.md#httpupgrade-and-http2), and
 [DNS poisoning protection](./docs/operations.md#dns-poisoning-protection).
 
 ## Status and monitoring

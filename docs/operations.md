@@ -64,8 +64,9 @@ and the `/socket.io/` WebSocket transport are unchanged.
    DATABASE_URL=<PostgreSQL connection URL from Coolify>
    ```
 
-2. Attach `https://ws.hesamian.com` to **gateway port 53217**, using HTTP
-   upstream with WebSocket upgrades. Do not attach domains to `v2ray`.
+2. Attach `https://ws.hesamian.com` to **`GATEWAY_PORT` (default 53217)** on the
+   gateway, using HTTP upstream with WebSocket upgrades. Do not attach domains
+   to `v2ray`.
 3. Optionally attach `https://v2ray.hesamian.com` to the same port for status.
 4. Point Cloudflare DNS at the server, enable proxying and WebSockets, and use
    **Full (strict)** TLS with a valid origin certificate. Exclude tunnel paths
@@ -87,6 +88,13 @@ and the `/socket.io/` WebSocket transport are unchanged.
    These files contain private credentials. Generic Shadowsocks WebSocket links require
    `v2ray-plugin`; v2rayNG users should import the subscription URL instead.
    Individual links are available while the subscription is enabled and synchronized.
+
+Set gateway port overrides in the Compose environment or the project's `.env`.
+Compose passes the selected ports to the gateway and uses them for its exposed
+ports and the gRPC Traefik service. Health checks use the same ports as the
+listeners. Update any Coolify domains or manually added proxy routes to match
+the new ports. Public clients still use port 443, and V2Ray's private ports are
+unchanged.
 
 ## gRPC alongside WebSocket
 
@@ -143,9 +151,10 @@ alone is not evidence that a client disconnected.
 1. Point `grpc.hesamian.com` at this server. If Cloudflare proxying is enabled,
    enable **gRPC** in Cloudflare, use Full (strict) origin TLS, and exempt the
    hostname from caching and interactive challenges.
-2. Leave all existing Coolify domain assignments on **gateway port 53217**
+2. Leave all existing Coolify domain assignments on **`GATEWAY_PORT`**
    untouched. Add `https://grpc.hesamian.com` to the same gateway service's
-   Domains list with internal port **53222**, never 53217. The Compose labels
+   Domains list with internal port **`GATEWAY_GRPC_PORT` (default 53222)**,
+   not the WebSocket port. The Compose labels
    supply the authoritative HTTPS router and h2c service to that port with
    Let's Encrypt. Its explicit priority of **1000** takes precedence over
    Coolify's generated HTTP backend route, which does not configure h2c.
@@ -154,8 +163,8 @@ alone is not evidence that a client disconnected.
    configuration remain unchanged.
    In this application's General configuration, disable **Escape special
    characters in labels?** so Compose expands `V2RAY_GRPC_HOST` in the router
-   rule. Otherwise Traefik receives a literal `${V2RAY_GRPC_HOST:-...}` hostname
-   and rejects the gRPC router. Redeploy after changing this setting.
+   rule and `GATEWAY_GRPC_PORT` in the backend port. Otherwise Traefik receives
+   literal variable expressions. Redeploy after changing this setting.
 3. Keep `V2RAY_GRPC_HOST=grpc.hesamian.com` (the Compose default), or set a
    different public hostname consistently through this variable. Outside Compose,
    omitting this variable leaves the gateway WebSocket-only.
@@ -174,6 +183,90 @@ Never route Traefik directly to V2Ray or expose port 10085. Do not change the
 existing gateway backend to h2c. For rollback, revert to the previous deployment;
 original WebSocket profiles remain valid. Remove the new gRPC profiles from
 clients by refreshing subscriptions against that deployment.
+
+## HTTPUpgrade and HTTP/2
+
+Compose enables both transports alongside WebSocket and gRPC by default, using
+the hostnames below. Each has its own gateway listener; WebSocket and gRPC
+listeners, ports, and profiles are unchanged. Outside Compose, set the hostname
+of each transport you want to enable.
+
+| Variable | Compose default hostname | Gateway listener | Profiles added |
+|----------|--------------------------|------------------|----------------|
+| `V2RAY_HTTPUPGRADE_HOST` | `http-upgrade.hesamian.com` | `GATEWAY_HTTPUPGRADE_PORT` (default **53231**, HTTP/1.1) | `<protocol>-httpupgrade` |
+| `V2RAY_H2_HOST` | `h2.hesamian.com` | `GATEWAY_H2_PORT` (default **53232**, h2c) | `<protocol>-h2` |
+
+```text
+httpupgrade host :443 -> Traefik -> gateway :53231 (HTTP/1.1 Upgrade) -> V2Ray HTTPUpgrade
+h2 host :443          -> Traefik -> gateway :53232 (h2c)              -> V2Ray HTTP/2
+```
+
+| Protocol | Internal HTTPUpgrade port | Internal HTTP/2 port |
+|----------|---------------------------|----------------------|
+| VLESS | 53225 | 53228 |
+| VMess | 53226 | 53229 |
+| Trojan | 53227 | 53230 |
+| Shadowsocks | Per-subscription, 54000-56999 | Per-subscription, 57000-59999 |
+
+Paths are `/<protocol>/<credential>`, like WebSocket. The gateway authorizes the
+path, rewrites it to `/<protocol>`, and forwards it to V2Ray, which independently
+validates the protocol credential. V2Fly's JSON config cannot declare
+HTTPUpgrade inbounds, so the gateway adds them through the HandlerService API on
+first use (recreating them once per gateway start). The HTTP/2 inbounds are
+static in the core template. Shadowsocks uses separate single-user inbounds per
+transport with the same cipher, password, and statistics identity.
+
+Like gRPC, each transport's credentials are synchronized separately: a failure
+blocks only that transport, reports an error, and does not affect WebSocket or
+gRPC tunnels. IP blocking, concurrent-public-IP limits, pause, reset, deletion,
+and immediate disconnects apply across all transports. Gateway health checks
+cover each enabled listener.
+
+**Client support**
+
+- **HTTPUpgrade** behaves like WebSocket without WebSocket framing. Xray-based
+  clients (v2rayNG, v2rayN) and sing-box support it; Xray marks it deprecated
+  but still accepts it. Shadowsocks uses a native `v2rayn://` profile; JSON
+  downloads use Xray's `httpupgradeSettings` format.
+- **HTTP/2** requires TLS with ALPN `h2`. Current **Xray-core has removed the
+  `h2` transport**, so v2rayNG and v2rayN cannot use these profiles. Use a
+  V2Fly-core, sing-box (`http` transport), or mihomo (`h2-opts`) client.
+
+### Rollout
+
+1. Point each chosen hostname at this server. For HTTPUpgrade, Cloudflare
+   proxying works with **WebSockets** enabled (same as the WebSocket host).
+   For HTTP/2, use a **DNS-only** record: Cloudflare buffers streaming request
+   bodies, which stalls this transport.
+2. Keep the Compose hostnames or override `V2RAY_HTTPUPGRADE_HOST` and
+   `V2RAY_H2_HOST` with your own hostnames.
+3. HTTPUpgrade: add `https://http-upgrade.hesamian.com:53231` to the gateway's
+   Coolify Domains list, using `V2RAY_HTTPUPGRADE_HOST` and
+   `GATEWAY_HTTPUPGRADE_PORT` if overridden. HTTP/2 needs an h2c backend, so add
+   these Traefik labels to the gateway service (replace the hostname if
+   overridden):
+
+   ```yaml
+   - traefik.http.routers.v2ray-manager-h2.rule=Host(`h2.hesamian.com`)
+   - traefik.http.routers.v2ray-manager-h2.priority=1000
+   - traefik.http.routers.v2ray-manager-h2.entrypoints=https
+   - traefik.http.routers.v2ray-manager-h2.tls=true
+   - traefik.http.routers.v2ray-manager-h2.tls.certresolver=letsencrypt
+   - traefik.http.routers.v2ray-manager-h2.service=v2ray-manager-h2
+   - traefik.http.services.v2ray-manager-h2.loadbalancer.server.port=${GATEWAY_H2_PORT-53232}
+   - traefik.http.services.v2ray-manager-h2.loadbalancer.server.scheme=h2c
+   ```
+
+4. Rebuild and deploy **both v2ray and gateway**, then have clients refresh
+   their subscriptions. New profiles are appended after the WebSocket and gRPC
+   profiles. In **Subscriptions**, open **Show downloads and QR codes** to get
+   the subscription QR code or a per-profile link, QR code, and JSON download.
+
+To disable a transport in Compose, explicitly set its hostname to an empty
+value (for example, `V2RAY_H2_HOST=` in the Compose `.env`) and redeploy. Unsetting
+the variable in Compose restores its default hostname. Outside Compose, omit
+the variable to disable the transport. Its profiles disappear on the next
+subscription refresh.
 
 ## Tunnel diagnostics
 
@@ -354,9 +447,9 @@ For frontend development, start the gateway with `DATABASE_URL`, `V2RAY_HOST`,
 `V2RAY_API_ADDRESS`, and
 `GATEWAY_SECURE_COOKIES=false`, then run `npm run dev` in another terminal.
 Open the Vite URL it prints (normally `http://127.0.0.1:5173`). Vite proxies
-management API and Socket.IO requests to the local gateway on port 53217,
-preserving the browser's host for same-origin checks. If the gateway port changes, update the
-proxy target in [frontend/vite.config.js](../frontend/vite.config.js). Both
+management API and Socket.IO requests to the local gateway on `GATEWAY_PORT`
+(default 53217), preserving the browser's host for same-origin checks. If the
+gateway port changes, set `GATEWAY_PORT` in the frontend dev terminal too. Both
 servers must be running; the gateway still requires PostgreSQL. Do not expose
 the HTTP development server or disable secure cookies in production.
 

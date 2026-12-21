@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 import { createTrafficMeter } from '../services/traffic.js';
 import { formatLogText } from '../services/logger.js';
 
-export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic }) {
+export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic, transportTraffic }) {
   const meters = new Map(lodash.map([...paths], path => [path, createTrafficMeter({ upstream: true })]));
   let worker = null;
   let formatting = false;
@@ -78,6 +78,12 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
         protocols.push({ protocol: `${protocol}/grpc`, tunnels: 0, ...traffic.snapshot() });
       }
     }
+    for (const [transport, meters] of transportTraffic ?? []) {
+      for (const [protocol, traffic] of meters) {
+        traffic.sample();
+        protocols.push({ protocol: `${protocol}/${transport}`, tunnels: 0, ...traffic.snapshot() });
+      }
+    }
     const groups = new Map();
     const subscriptions = new Set();
     const ips = new Set();
@@ -85,7 +91,8 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
       for (const [socket, connection] of sockets) {
         if (socket.destroyed || connection.blocked) continue;
         const { ip, protocol, subscriptionName } = connection.client;
-        const label = connection.client.transport === 'grpc' ? `${protocol}/grpc` : protocol;
+        const { transport } = connection.client;
+        const label = transport === 'grpc' || transportTraffic?.has(transport) ? `${protocol}/${transport}` : protocol;
         const key = `${id}:${ip}`;
         if (!groups.has(key)) {
           groups.set(key, {

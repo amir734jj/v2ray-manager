@@ -6,6 +6,7 @@ COPY gateway/package.json ./gateway/
 COPY generator/package.json ./generator/
 RUN npm ci --workspace frontend
 COPY frontend/ ./frontend/
+COPY gateway/services/config.js ./gateway/services/
 RUN npm run build
 
 FROM node:lts-bookworm-slim AS gateway-dependencies

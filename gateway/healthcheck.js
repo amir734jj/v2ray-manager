@@ -1,10 +1,18 @@
 import { connect } from 'node:http2';
+import { readGatewayPort } from './services/config.js';
 
-function checkGrpc() {
+async function checkHttp(port, label) {
+  const response = await fetch(`http://127.0.0.1:${port}/healthz`, {
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new Error(`${label} health check returned ${response.status}`);
+}
+
+function checkHttp2(port, label) {
   return new Promise((resolve, reject) => {
-    const session = connect(`http://127.0.0.1:${process.env.GATEWAY_GRPC_PORT ?? '53222'}`);
+    const session = connect(`http://127.0.0.1:${port}`);
     const timer = setTimeout(() => {
-      reject(new Error('gRPC health check timed out'));
+      reject(new Error(`${label} health check timed out`));
       session.destroy();
     }, 4000);
     session.once('error', reject);
@@ -12,7 +20,7 @@ function checkGrpc() {
     const request = session.request({ ':path': '/healthz' });
     request.once('error', reject);
     request.once('response', headers => {
-      if (headers[':status'] !== 200) reject(new Error(`gRPC health check returned ${headers[':status']}`));
+      if (headers[':status'] !== 200) reject(new Error(`${label} health check returned ${headers[':status']}`));
       else resolve();
       session.close();
     });
@@ -22,14 +30,14 @@ function checkGrpc() {
 }
 
 try {
-  await Promise.all([
-    fetch(`http://127.0.0.1:${process.env.GATEWAY_PORT ?? '53217'}/healthz`, {
-      signal: AbortSignal.timeout(4000),
-    }).then(response => {
-      if (!response.ok) throw new Error(`WebSocket health check returned ${response.status}`);
-    }),
-    ...(process.env.V2RAY_GRPC_HOST ? [checkGrpc()] : []),
-  ]);
+  const checks = [
+    ['GATEWAY_PORT', 'WebSocket', checkHttp, true],
+    ['GATEWAY_GRPC_PORT', 'gRPC', checkHttp2, process.env.V2RAY_GRPC_HOST],
+    ['GATEWAY_HTTPUPGRADE_PORT', 'HTTPUpgrade', checkHttp, process.env.V2RAY_HTTPUPGRADE_HOST],
+    ['GATEWAY_H2_PORT', 'HTTP/2', checkHttp2, process.env.V2RAY_H2_HOST],
+  ].filter(([, , , enabled]) => enabled)
+    .map(([variable, label, check]) => ({ port: readGatewayPort(variable), label, check }));
+  await Promise.all(checks.map(({ port, label, check }) => check(port, label)));
 } catch (error) {
   console.error('Gateway health check failed:', error.message);
   process.exitCode = 1;

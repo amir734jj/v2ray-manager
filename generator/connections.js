@@ -4,6 +4,8 @@ export const protocolPorts = { vless: 53217, vmess: 53218, trojan: 53219, shadow
 export const protocols = Object.keys(protocolPorts);
 export const shadowsocksMethod = 'aes-256-gcm';
 export const grpcProtocolPorts = { vless: 53221, vmess: 53223, trojan: 53224 };
+export const httpUpgradeProtocolPorts = { vless: 53225, vmess: 53226, trojan: 53227 };
+export const h2ProtocolPorts = { vless: 53228, vmess: 53229, trojan: 53230 };
 const dnsAddresses = ['1.1.1.1', '8.8.8.8'];
 const clientDnsTag = 'proxy-dns';
 
@@ -193,6 +195,105 @@ function grpcProfile(connection, protocol, host) {
   }
   return {
     link,
+    config: {
+      inbounds: [{
+        listen: '127.0.0.1', port: 10808, protocol: 'socks', settings: { udp: true },
+        sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },
+      }],
+      outbounds: [
+        createOutbound({ ...options, tag: 'proxy' }),
+        { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' },
+      ],
+      dns: { tag: clientDnsTag, servers: dnsAddresses.map(address => `https://${address}/dns-query`) },
+      routing: {
+        domainStrategy: 'IPIfNonMatch',
+        rules: [
+          { type: 'field', inboundTag: [clientDnsTag], outboundTag: 'proxy' },
+          { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
+        ],
+      },
+    },
+  };
+}
+
+const httpTransports = {
+  httpupgrade: {
+    alpn: 'http/1.1',
+    streamSettings: (host, path) => ({ network: 'httpupgrade', httpupgradeSettings: { path, host } }),
+  },
+  h2: {
+    alpn: 'h2',
+    streamSettings: (host, path) => ({ network: 'h2', httpSettings: { host: [host], path } }),
+  },
+};
+
+export function createHttpUpgradeProfiles(connection, host) {
+  return createHttpTransportProfiles(connection, host, 'httpupgrade');
+}
+
+export function createH2Profiles(connection, host) {
+  return createHttpTransportProfiles(connection, host, 'h2');
+}
+
+function createHttpTransportProfiles(connection, host, transport) {
+  validateHost(host);
+  return Object.fromEntries(protocols.map(protocol => [protocol, httpTransportProfile(connection, protocol, host, transport)]));
+}
+
+// v2ray-tools has no HTTPUpgrade or Shadowsocks HTTP/2 share format, so links are completed here.
+function httpTransportLink(options, transport, host, path) {
+  const { alpn } = httpTransports[transport];
+  const { protocol } = options.inbound;
+  if (protocol === 'shadowsocks') {
+    const profile = {
+      IndexId: options.tag,
+      ConfigType: 3,
+      Remarks: options.tag,
+      Address: options.address,
+      Port: options.port,
+      Password: options.inbound.settings.password,
+      Network: transport,
+      StreamSecurity: 'tls',
+      Sni: host,
+      AllowInsecure: 'false',
+      Alpn: alpn,
+      ProtoExtraObj: { SsMethod: options.inbound.settings.method },
+      TransportExtraObj: { Host: host, Path: path },
+    };
+    return `v2rayn://${Buffer.from(JSON.stringify(profile)).toString('base64url')}`;
+  }
+  const link = createConnectionUrl(options);
+  if (protocol === 'vmess') {
+    const profile = JSON.parse(Buffer.from(link.slice('vmess://'.length), 'base64').toString('utf8'));
+    Object.assign(profile, { host, path, alpn });
+    return `vmess://${Buffer.from(JSON.stringify(profile)).toString('base64')}`;
+  }
+  const url = new URL(link);
+  url.searchParams.set('path', path);
+  url.searchParams.set('host', host);
+  url.searchParams.set('alpn', alpn);
+  return url.href;
+}
+
+function httpTransportProfile(connection, protocol, host, transport) {
+  const path = `/${protocol}/${connection.credential}`;
+  const tag = `${protocol}-${transport}-${connection.id.slice(0, 8)}`;
+  const options = {
+    inbound: {
+      protocol,
+      settings: protocol === 'shadowsocks'
+        ? { method: shadowsocksMethod, password: connection.credential, network: 'tcp' }
+        : { clients: [protocol === 'trojan' ? { password: connection.credential } : { id: connection.credential, alterId: 0 }] },
+    },
+    address: host, port: 443, tag,
+    streamSettings: {
+      ...httpTransports[transport].streamSettings(host, path),
+      security: 'tls',
+      tlsSettings: { serverName: host, alpn: [httpTransports[transport].alpn] },
+    },
+  };
+  return {
+    link: httpTransportLink(options, transport, host, path),
     config: {
       inbounds: [{
         listen: '127.0.0.1', port: 10808, protocol: 'socks', settings: { udp: true },

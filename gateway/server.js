@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import {
-  createGatewayLogger, startResourceRecording, stopResourceRecording, parsePort,
+  createGatewayLogger, startResourceRecording, stopResourceRecording, readGatewayPort,
   attachRealtime, createIpDetails, gatewayEvents, createConnectionService,
-  createV2rayApi, tunnelActivitySnapshot,
+  createV2rayApi, tunnelActivitySnapshot, registerTransport,
 } from './services';
 import { createGatewayProxy } from './proxy';
 import { createGatewayApp } from './app.js';
@@ -13,10 +13,23 @@ import { protocolPorts } from '@v2ray-manager/generator';
 const logger = createGatewayLogger();
 const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit('status') });
 
-const listenPort = parsePort(process.env.GATEWAY_PORT ?? '53217', 'GATEWAY_PORT');
+const listenPort = readGatewayPort('GATEWAY_PORT');
 const grpcHost = process.env.V2RAY_GRPC_HOST || undefined;
-const grpcPort = parsePort(process.env.GATEWAY_GRPC_PORT ?? '53222', 'GATEWAY_GRPC_PORT');
+const grpcPort = readGatewayPort('GATEWAY_GRPC_PORT');
 if (grpcHost && grpcPort === listenPort) throw new Error('GATEWAY_GRPC_PORT must differ from GATEWAY_PORT');
+const httpUpgradeHost = process.env.V2RAY_HTTPUPGRADE_HOST || undefined;
+const httpUpgradePort = readGatewayPort('GATEWAY_HTTPUPGRADE_PORT');
+const h2Host = process.env.V2RAY_H2_HOST || undefined;
+const h2Port = readGatewayPort('GATEWAY_H2_PORT');
+const enabledPorts = [
+  ['GATEWAY_PORT', listenPort], grpcHost && ['GATEWAY_GRPC_PORT', grpcPort],
+  httpUpgradeHost && ['GATEWAY_HTTPUPGRADE_PORT', httpUpgradePort], h2Host && ['GATEWAY_H2_PORT', h2Port],
+].filter(Boolean);
+for (const [name, port] of enabledPorts) {
+  if (name === 'GATEWAY_PORT' || name === 'GATEWAY_GRPC_PORT') continue;
+  const conflict = enabledPorts.find(([other, otherPort]) => other !== name && otherPort === port);
+  if (conflict) throw new Error(`${name} must differ from ${conflict[0]}`);
+}
 const upstreamHost = process.env.V2RAY_UPSTREAM_HOST ?? 'v2ray';
 const trustCloudflareHeaders = process.env.GATEWAY_TRUST_CLOUDFLARE_HEADERS ?? 'auto';
 if (!['auto', 'true', 'false'].includes(trustCloudflareHeaders)) {
@@ -45,6 +58,8 @@ let proxyDiscovery;
 let tunnels;
 let server;
 let grpcServer;
+let httpUpgradeServer;
+let h2Server;
 try {
   proxyDiscovery = await discoverTrustedProxies(logger);
   gatewayProxy = createGatewayProxy({
@@ -68,6 +83,8 @@ try {
     api: createV2rayApi(process.env.V2RAY_API_ADDRESS ?? `${upstreamHost}:10085`),
     host: process.env.V2RAY_HOST,
     grpcHost,
+    httpUpgradeHost,
+    h2Host,
     logger,
     onChange: () => gatewayEvents.emit('connections'),
     disconnect: gatewayProxy.disconnectTunnel,
@@ -114,6 +131,22 @@ if (grpcHost) {
     logger.info({ transport: 'grpc', port: grpcPort }, `gRPC gateway listening on port ${grpcPort}`);
   });
 }
+if (httpUpgradeHost) {
+  registerTransport('httpupgrade');
+  httpUpgradeServer = gatewayProxy.createHttpUpgradeServer({ tunnels });
+  httpUpgradeServer.on('error', serverError);
+  httpUpgradeServer.listen(httpUpgradePort, '0.0.0.0', () => {
+    logger.info({ transport: 'httpupgrade', port: httpUpgradePort }, `HTTPUpgrade gateway listening on port ${httpUpgradePort}`);
+  });
+}
+if (h2Host) {
+  registerTransport('h2');
+  h2Server = gatewayProxy.createH2Server({ tunnels });
+  h2Server.on('error', serverError);
+  h2Server.listen(h2Port, '0.0.0.0', () => {
+    logger.info({ transport: 'h2', port: h2Port }, `HTTP/2 gateway listening on port ${h2Port}`);
+  });
+}
 
 server.listen(listenPort, '0.0.0.0', () => {
   logger.info({ transport: 'ws', port: listenPort }, `WebSocket gateway listening on port ${listenPort}`);
@@ -124,7 +157,7 @@ async function shutdown() {
   shuttingDown = true;
   proxyDiscovery?.close();
   gatewayProxy?.stop();
-  await Promise.all([server, grpcServer].filter(Boolean).map(listener =>
+  await Promise.all([server, grpcServer, httpUpgradeServer, h2Server].filter(Boolean).map(listener =>
     new Promise(resolve => listener.close(error => {
       if (error) {
         logger.error({ err: error }, 'Gateway shutdown error');

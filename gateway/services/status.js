@@ -72,6 +72,11 @@ const counters = lodash.map(protocols, protocol => ({
   transport: 'ws', protocol, active: 0, total: 0, errors: 0,
 }));
 counters.push(...protocols.map(protocol => ({ transport: 'grpc', protocol, active: 0, total: 0, errors: 0 })));
+
+export function registerTransport(transport) {
+  if (counters.some(item => item.transport === transport)) return;
+  counters.push(...protocols.map(protocol => ({ transport, protocol, active: 0, total: 0, errors: 0 })));
+}
 const countries = new Map();
 const pendingCountries = new LRUCache({ max: 2000, ttl: 24 * 60 * 60 * 1000 });
 const clients = new Map();

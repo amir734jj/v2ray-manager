@@ -2,6 +2,13 @@ import { useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import { api, errorMessage } from '../api.js';
 
+function profileLabel(key) {
+  const [protocol, transport] = key.split('-');
+  if (transport === 'httpupgrade') return `${protocol.toUpperCase()} / HTTPUpgrade`;
+  if (transport === 'h2') return `${protocol.toUpperCase()} / HTTP/2`;
+  return key.toUpperCase();
+}
+
 function Download({ label, value, qr, filename, config }) {
   return <div class="border rounded p-3">
     <h4 class="h6">{label}</h4>
@@ -70,7 +77,7 @@ export default function SubscriptionDownloads({ connection }) {
           href={`${connection.subscriptionUrl}/status`} target="_blank" rel="noopener noreferrer">Check subscription IP limit</a>}
         {combinedConfig && <a class="btn btn-sm btn-outline-primary justify-self-start" download="client.json"
           href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(combinedConfig, null, 2) + '\n')}`}>Download combined JSON</a>}
-        {profiles?.map(({ protocol, link, qr, config }) => <Download key={protocol} label={protocol.toUpperCase()}
+        {profiles?.map(({ protocol, link, qr, config }) => <Download key={protocol} label={profileLabel(protocol)}
           value={link} qr={qr} filename={protocol} config={config} />)}
       </div>
       {!connection.enabled || connection.syncStatus !== 'applied'
@@ -78,6 +85,8 @@ export default function SubscriptionDownloads({ connection }) {
         : profiles && <p class="small text-body-secondary mt-2">
           Shadowsocks WebSocket links require v2ray-plugin. Shadowsocks gRPC uses a native v2rayNG/v2rayN profile;
           other clients can use its JSON download. v2rayNG users should import the subscription URL.
+          {profiles.some(({ protocol }) => protocol.endsWith('-h2')) && <> HTTP/2 (h2) profiles need a V2Fly-core,
+            sing-box, or mihomo client; current Xray-based clients (v2rayNG, v2rayN) removed h2 support.</>}
         </p>}
     </>}
   </div>;

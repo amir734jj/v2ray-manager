@@ -2,7 +2,7 @@ import grpc from '@grpc/grpc-js';
 import protobuf from 'protobufjs';
 import lodash from 'lodash';
 import { fileURLToPath } from 'node:url';
-import { protocolPorts, protocols, grpcProtocolPorts } from '@v2ray-manager/generator';
+import { protocolPorts, protocols, grpcProtocolPorts, httpUpgradeProtocolPorts, h2ProtocolPorts } from '@v2ray-manager/generator';
 
 const root = protobuf.loadSync(fileURLToPath(new URL('./v2ray-api.proto', import.meta.url)));
 const namespace = 'v2ray.core.app.proxyman.command';
@@ -36,6 +36,51 @@ const LoggerClient = grpc.makeGenericClientConstructor({
 }, 'LoggerService');
 const typedMessage = (name, value) => ({ typeUrl: `types.v2fly.org/${name}`, value });
 const missingInbound = 'not enough information for making a decision';
+// V2Fly's v4 JSON config cannot declare HTTPUpgrade, so its shared inbounds are added through HandlerService.
+const httpTransports = {
+  httpupgrade: {
+    ports: httpUpgradeProtocolPorts,
+    dynamicInbounds: true,
+    shadowsocksPorts: { from: 54000, to: 57000 },
+    protocolName: 'httpupgrade',
+    settings: path => typedMessage('v2ray.core.transport.internet.request.httpupgrade.Config',
+      encode('HttpUpgradeConfig', { path })),
+  },
+  h2: {
+    ports: h2ProtocolPorts,
+    dynamicInbounds: false,
+    shadowsocksPorts: { from: 57000, to: 60000 },
+    protocolName: 'http',
+    settings: path => typedMessage('v2ray.core.transport.internet.http.Config', encode('HttpConfig', { path })),
+  },
+};
+export const httpTransportNames = Object.keys(httpTransports);
+const inboundProxySettings = {
+  vless: () => typedMessage('v2ray.core.proxy.vless.inbound.Config', encode('VlessInboundConfig', { decryption: 'none' })),
+  vmess: () => typedMessage('v2ray.core.proxy.vmess.inbound.Config',
+    encode('VmessInboundConfig', { secureEncryptionOnly: true })),
+  trojan: () => typedMessage('v2ray.core.proxy.trojan.ServerConfig', encode('TrojanServerConfig', {})),
+};
+
+function httpTransportReceiver(transport, port, path) {
+  const { protocolName, settings } = httpTransports[transport];
+  return typedMessage('v2ray.core.app.proxyman.ReceiverConfig', encode('ReceiverConfig', {
+    portRange: { from: port, to: port },
+    listen: { ip: Buffer.from([0, 0, 0, 0]) },
+    streamSettings: { protocolName, transportSettings: [{ protocolName, settings: settings(path) }] },
+    sniffingSettings: { enabled: true, destinationOverride: ['http', 'tls'] },
+  }));
+}
+
+function shadowsocksServerSettings(connection) {
+  return typedMessage('v2ray.core.proxy.shadowsocks.ServerConfig', encode('ShadowsocksServerConfig', {
+    user: {
+      email: `connection-${connection.id}`,
+      account: typedMessage('v2ray.core.proxy.shadowsocks.Account',
+        encode('ShadowsocksAccount', { password: connection.credential, cipherType: 2 })), // AES_256_GCM.
+    },
+  }));
+}
 
 export function createV2rayApi(address) {
   if (!address) throw new Error('V2RAY_API_ADDRESS is required');
@@ -47,6 +92,8 @@ export function createV2rayApi(address) {
   const users = new Map();
   const removedShadowsocks = new Set();
   const removedGrpcShadowsocks = new Set();
+  const transportShadowsocks = new Map(httpTransportNames.map(transport => [transport, { states: new Map(), removed: new Set() }]));
+  const sharedInbounds = new Set();
   function handlerCall(method, request, expectedMessage) {
     return new Promise((resolve, reject) => {
       client[method](request, { deadline: Date.now() + 5000 }, error => {
@@ -67,7 +114,9 @@ export function createV2rayApi(address) {
   function alter(protocol, operation, value, expectedMessage, transport = 'ws') {
     if (!protocols.includes(protocol)) throw new TypeError('Unsupported tunnel protocol');
     return handlerCall('alterInbound', {
-      tag: transport === 'grpc' ? `${protocol}-grpc-${grpcProtocolPorts[protocol]}` : `${protocol}-${protocolPorts[protocol]}`,
+      tag: httpTransports[transport]
+        ? `${protocol}-${transport}-${httpTransports[transport].ports[protocol]}`
+        : transport === 'grpc' ? `${protocol}-grpc-${grpcProtocolPorts[protocol]}` : `${protocol}-${protocolPorts[protocol]}`,
       operation: typedMessage(`${namespace}.${operation}`, encode(operation, value)),
     }, expectedMessage);
   }
@@ -143,6 +192,62 @@ export function createV2rayApi(address) {
     }, `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User ${email} already exists.`, transport);
   }
 
+  async function ensureSharedInbound(transport, protocol) {
+    const key = `${transport}:${protocol}`;
+    if (sharedInbounds.has(key)) return;
+    const port = httpTransports[transport].ports[protocol];
+    const tag = `${protocol}-${transport}-${port}`;
+    // Recreate once per gateway/core lifetime so users left by an earlier gateway are dropped.
+    await handlerCall('removeInbound', { tag }, missingInbound);
+    for (const userKey of users.keys()) {
+      if (userKey.startsWith(`${protocol}:${transport}:`)) users.delete(userKey);
+    }
+    await handlerCall('addInbound', {
+      inbound: {
+        tag,
+        receiverSettings: httpTransportReceiver(transport, port, `/${protocol}`),
+        proxySettings: inboundProxySettings[protocol](),
+      },
+    });
+    sharedInbounds.add(key);
+  }
+
+  async function addTransportShadowsocks(transport, connection) {
+    const { states, removed } = transportShadowsocks.get(transport);
+    let state = states.get(connection.id);
+    if (state?.applied && state.credential === connection.credential) return;
+    if (!state) {
+      const used = new Set([...states.values()].map(item => item.port));
+      const { from, to } = httpTransports[transport].shadowsocksPorts;
+      let port = from;
+      while (used.has(port) && port < to) port++;
+      if (port >= to) throw new Error(`No private Shadowsocks ${transport} inbound ports available`);
+      state = { port, applied: false };
+      states.set(connection.id, state);
+    }
+    state.applied = false;
+    const tag = `shadowsocks-${transport}-${connection.id}`;
+    await handlerCall('removeInbound', { tag }, missingInbound);
+    await handlerCall('addInbound', {
+      inbound: {
+        tag,
+        receiverSettings: httpTransportReceiver(transport, state.port, '/shadowsocks'),
+        proxySettings: shadowsocksServerSettings(connection),
+      },
+    });
+    state.credential = connection.credential;
+    state.applied = true;
+    removed.delete(connection.id);
+  }
+
+  async function removeTransportShadowsocks(transport, connection) {
+    const { states, removed } = transportShadowsocks.get(transport);
+    if (removed.has(connection.id)) return;
+    await handlerCall('removeInbound', { tag: `shadowsocks-${transport}-${connection.id}` }, missingInbound);
+    states.delete(connection.id);
+    removed.add(connection.id);
+  }
+
   return {
     async probe(connection) {
       // One real AddUser probes the core's user state even when uptime is ambiguous.
@@ -152,6 +257,11 @@ export function createV2rayApi(address) {
         removedGrpcShadowsocks.clear();
         for (const state of shadowsocks.values()) state.applied = false;
         for (const state of grpcShadowsocks.values()) state.applied = false;
+        sharedInbounds.clear();
+        for (const { states, removed } of transportShadowsocks.values()) {
+          removed.clear();
+          for (const state of states.values()) state.applied = false;
+        }
       }
       users.set(`vless:${connection.id}`, connection.credential);
     },
@@ -159,14 +269,20 @@ export function createV2rayApi(address) {
       for (const protocol of protocols) {
         users.delete(`${protocol}:${id}`);
         users.delete(`${protocol}:grpc:${id}`);
+        for (const transport of httpTransportNames) users.delete(`${protocol}:${transport}:${id}`);
       }
       removedShadowsocks.delete(id);
       removedGrpcShadowsocks.delete(id);
+      for (const { removed } of transportShadowsocks.values()) removed.delete(id);
     },
     followLogs() {
       return loggerClient.followLog({});
     },
     shadowsocksPort(id, transport = 'ws') {
+      if (transportShadowsocks.has(transport)) {
+        const state = transportShadowsocks.get(transport).states.get(id);
+        return state?.applied ? state.port : undefined;
+      }
       const state = (transport === 'grpc' ? grpcShadowsocks : shadowsocks).get(id);
       return state?.applied ? state.port : undefined;
     },
@@ -182,7 +298,32 @@ export function createV2rayApi(address) {
         if (state) state.applied = false;
         const grpcState = grpcShadowsocks.get(connection.id);
         if (grpcState) grpcState.applied = false;
+        for (const { states } of transportShadowsocks.values()) {
+          const transportState = states.get(connection.id);
+          if (transportState) transportState.applied = false;
+        }
       }
+    },
+    async addTransport(transport, protocol, connection) {
+      if (!httpTransports[transport]) throw new TypeError('Unsupported tunnel transport');
+      if (protocol === 'shadowsocks') return addTransportShadowsocks(transport, connection);
+      const key = `${protocol}:${transport}:${connection.id}`;
+      if (httpTransports[transport].dynamicInbounds) await ensureSharedInbound(transport, protocol);
+      if (users.get(key) === connection.credential) return;
+      await addUser(protocol, connection, transport);
+      users.set(key, connection.credential);
+    },
+    async removeTransport(transport, protocol, connection) {
+      if (!httpTransports[transport]) throw new TypeError('Unsupported tunnel transport');
+      if (protocol === 'shadowsocks') return removeTransportShadowsocks(transport, connection);
+      const key = `${protocol}:${transport}:${connection.id}`;
+      if (users.get(key) === null) return;
+      // A shared inbound not yet created by this gateway has no users; creating it starts empty.
+      if (!httpTransports[transport].dynamicInbounds || sharedInbounds.has(`${transport}:${protocol}`)) {
+        await alter(protocol, 'RemoveUserOperation', { email: `connection-${connection.id}` },
+          `proxy/${protocol}${protocol === 'vmess' ? '/inbound' : ''}: User connection-${connection.id} not found.`, transport);
+      }
+      users.set(key, null);
     },
     async addGrpc(protocol, connection) {
       if (protocol === 'shadowsocks') return addShadowsocks(connection, 'grpc');
