@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Sequelize } from 'sequelize';
-import { createTrafficUsage, trafficBucketStart } from './traffic-usage.js';
-import { TRAFFIC_WORKER_MESSAGE as MESSAGE } from './traffic-usage-messages.js';
+import { createTrafficUsage, trafficBucketStart } from './traffic-usage.ts';
+import { TRAFFIC_WORKER_MESSAGE as MESSAGE } from './traffic-usage-messages.ts';
 
 const MAX_PENDING = 60;
 const database = new Sequelize({

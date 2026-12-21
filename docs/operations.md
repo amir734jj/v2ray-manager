@@ -455,7 +455,7 @@ npm ci
 npm run build
 # Set DATABASE_URL, V2RAY_HOST, V2RAY_API_ADDRESS, and
 # GATEWAY_SECURE_COOKIES=false only for local HTTP:
-bun gateway/server.js
+bun gateway/server.ts
 ```
 
 Rebuild after frontend changes. Source is in [frontend](../frontend); generated
@@ -573,7 +573,7 @@ proxy address changes; existing tunnels retain their connection-time metadata.
 `CF-IPCountry` are accepted only if the socket peer, or source resolved through
 trusted proxies, is in Cloudflare's published IPv4/IPv6 ranges. Otherwise the
 forwarded or socket IP is used, even if Cloudflare headers are present.
-Keep those ranges in `gateway/services/client-ip.js` current.
+Keep those ranges in `gateway/services/client-ip.ts` current.
 `false` disables Cloudflare metadata. `true` also requires a verified Cloudflare
 source, including after a proxy DNS failure; header presence alone never
 establishes trust. Existing deployments
@@ -1224,13 +1224,13 @@ Per-user credentials identify access to a connection, not individual devices.
 The list is limited to **1,000 IPs**, with no automatic eviction. Sequelize
 uses PostgreSQL to store it in `gateway_ip_blocklist` via `DATABASE_URL`; the database role
 needs permission to create, alter, and update that table. There is no local-file fallback.
-PostgreSQL initialization is in [gateway/database/postgres/connection.js](../gateway/database/postgres/connection.js).
+PostgreSQL initialization is in [gateway/database/postgres/connection.ts](../gateway/database/postgres/connection.ts).
 Each entity owns its model and database operations in
-[gateway/database/postgres](../gateway/database/postgres): `users.js`, `sessions.js`,
+[gateway/database/postgres](../gateway/database/postgres): `users.ts`, `sessions.ts`,
 `blocked-ips.js`, and `tunnel-connections.js`. Sequelize/SQLite metrics storage is in
-[gateway/database/sqlite](../gateway/database/sqlite): `resource-history.js` and
+[gateway/database/sqlite](../gateway/database/sqlite): `resource-history.ts` and
 `traffic-usage.js`. Each database folder has its own `index.js` barrel; the shared
-[database entry point](../gateway/database/index.js) re-exports both barrels.
+[database entry point](../gateway/database/index.ts) re-exports both barrels.
 Authentication and tunnel-control
 services use these repositories rather than issuing database queries directly.
 Gateway services live in [gateway/services](../gateway/services).
@@ -1249,7 +1249,7 @@ authentication, account operations, V2Ray management, and shared metrics.
 Proxy transport lives in [gateway/proxy](../gateway/proxy). It owns upstream routing,
 WebSocket upgrades, socket tracking/disconnection, proxy errors, throughput
 logging, and the subscription endpoint used by V2Ray clients.
-[gateway/app.js](../gateway/app.js) composes the frontend and subscription routes
+[gateway/app.ts](../gateway/app.ts) composes the frontend and subscription routes
 with shared security headers and error handling. Existing authentication,
 same-origin checks, body-size limits, and rate limits remain in place.
 Missing tables are initialized at startup with Sequelize `sync()`. The blocklist

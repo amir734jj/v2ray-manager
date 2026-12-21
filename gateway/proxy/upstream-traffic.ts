@@ -1,7 +1,7 @@
 import lodash from 'lodash';
 import { Worker } from 'node:worker_threads';
-import { createTrafficMeter } from '../services/traffic.js';
-import { formatLogText } from '../services/logger.js';
+import { createTrafficMeter } from '../services/traffic.ts';
+import { formatLogText } from '../services/logger.ts';
 
 export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic, transportTraffic }) {
   const meters = new Map(lodash.map([...paths], path => [path, createTrafficMeter({ upstream: true })]));
@@ -30,7 +30,7 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
     }
     try {
       if (!worker) {
-        const instance = new Worker(new URL('./traffic-snapshot-worker.js', import.meta.url));
+        const instance = new Worker(new URL('./traffic-snapshot-worker.ts', import.meta.url));
         worker = instance;
         instance.on('message', message => {
           if (worker !== instance || stopped) return;

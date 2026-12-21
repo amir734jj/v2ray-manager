@@ -1,10 +1,16 @@
-import { connect, createServer, constants } from 'node:http2';
+import {
+  connect,
+  createServer,
+  constants,
+  type ClientHttp2Session,
+  type ClientHttp2Stream,
+} from 'node:http2';
 import { randomUUID } from 'node:crypto';
 import { grpcProtocolPorts, protocols } from '@v2ray-manager/generator';
-import { parsePort } from '../services/config.js';
-import { clientAddress } from '../services/client-ip.js';
-import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
+import { parsePort } from '../services/config.ts';
+import { clientAddress } from '../services/client-ip.ts';
+import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.ts';
+import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
 
 const tunnelPath = /^\/([a-z]+)-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/Tun$/;
 
@@ -37,8 +43,8 @@ export function createGrpcGateway({
   server.on('sessionError', error => logger.warn({ errorCode: error.code }, 'Gateway gRPC session rejected'));
   server.on('stream', (stream, headers) => {
     let connection;
-    let upstreamSession;
-    let upstream;
+    let upstreamSession: ClientHttp2Session | undefined;
+    let upstream: ClientHttp2Stream | undefined;
     let timer;
     let uploadBytes = 0;
     let downloadBytes = 0;

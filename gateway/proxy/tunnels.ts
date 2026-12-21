@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
-import { clientAddress } from '../services/client-ip.js';
-import { parseTunnelPath } from './paths.js';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
-import { parsePort } from '../services/config.js';
-import { createTunnelDiagnostics } from './diagnostics.js';
+import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.ts';
+import { clientAddress } from '../services/client-ip.ts';
+import { parseTunnelPath } from './paths.ts';
+import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
+import { parsePort } from '../services/config.ts';
+import { createTunnelDiagnostics } from './diagnostics.ts';
 
 export function createTunnelHandler({
   tunnels, routes, blocklist, logger, sockets, tunnelSockets, wsConnections, proxy, trustCloudflareHeaders = 'auto', trustProxy,

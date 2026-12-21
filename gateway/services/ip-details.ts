@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import { LRUCache } from 'lru-cache';
 import lodash from 'lodash';
-import { normalizeIp } from './blocklist.js';
+import { normalizeIp } from './blocklist.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;

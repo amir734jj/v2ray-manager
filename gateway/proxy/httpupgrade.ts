@@ -1,11 +1,11 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { httpUpgradeProtocolPorts } from '@v2ray-manager/generator';
-import { parsePort } from '../services/config.js';
-import { clientAddress } from '../services/client-ip.js';
-import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
-import { parseTunnelPath } from './paths.js';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
+import { parsePort } from '../services/config.ts';
+import { clientAddress } from '../services/client-ip.ts';
+import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.ts';
+import { parseTunnelPath } from './paths.ts';
+import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
 
 const statusLines = {
   403: '403 Forbidden', 404: '404 Not Found', 426: '426 Upgrade Required', 429: '429 Too Many Requests',

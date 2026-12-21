@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import lodash from 'lodash';
 import { LRUCache } from 'lru-cache';
-import { createTrafficMeter } from './traffic.js';
-import { createResourceMeter } from './resources.js';
-import { listAccounts } from './accounts.js';
-import { gatewayEvents } from './events.js';
+import { createTrafficMeter } from './traffic.ts';
+import { createResourceMeter } from './resources.ts';
+import { listAccounts } from './accounts.ts';
+import { gatewayEvents } from './events.ts';
 import { protocols } from '@v2ray-manager/generator';
 
 const startedAt = new Date();

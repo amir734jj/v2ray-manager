@@ -2,12 +2,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { constants, createServer } from 'node:http2';
 import { createConnection } from 'node:net';
 import { xhttpProtocolPorts } from '@v2ray-manager/generator';
-import { clientAddress } from '../services/client-ip.js';
-import { parsePort } from '../services/config.js';
-import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.js';
-import { parseTunnelPath } from './paths.js';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.js';
-import { createXhttpSessions } from './xhttp-sessions.js';
+import { clientAddress } from '../services/client-ip.ts';
+import { parsePort } from '../services/config.ts';
+import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.ts';
+import { parseTunnelPath } from './paths.ts';
+import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
+import { createXhttpSessions } from './xhttp-sessions.ts';
 
 const sessionIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const sequencePattern = /^(0|[1-9]\d*)$/;

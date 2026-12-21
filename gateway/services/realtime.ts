@@ -1,9 +1,9 @@
 import { Server } from 'socket.io';
-import { authenticateSession } from './accounts.js';
-import { getSessionToken, isSameOrigin } from './auth.js';
-import { gatewayEvents } from './events.js';
-import { connectionsSnapshot, statusSnapshot, usersSnapshot } from './status.js';
-import { createSnapshotCache } from './snapshot-cache.js';
+import { authenticateSession } from './accounts.ts';
+import { getSessionToken, isSameOrigin } from './auth.ts';
+import { gatewayEvents } from './events.ts';
+import { connectionsSnapshot, statusSnapshot, usersSnapshot } from './status.ts';
+import { createSnapshotCache } from './snapshot-cache.ts';
 
 export function attachRealtime(server, { accounts, tunnels, blocklist, secureCookies, logger, ipDetails, diagnostics }) {
   const io = new Server(server, {

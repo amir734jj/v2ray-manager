@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import dns from 'node:dns/promises';
 import proxyaddr from 'proxy-addr';
 import lodash from 'lodash';
-import { normalizeIp } from './blocklist.js';
+import { normalizeIp } from './blocklist.ts';
 
 // https://www.cloudflare.com/ips/
 const isCloudflare = proxyaddr.compile([

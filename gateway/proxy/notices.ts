@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import lodash from 'lodash';
-import { clientAddress } from '../services/client-ip.js';
+import { clientAddress } from '../services/client-ip.ts';
 
 const renderNotice = lodash.template(
   readFileSync(new URL('../views/access-notice.html', import.meta.url), 'utf8'),

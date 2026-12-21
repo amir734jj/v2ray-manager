@@ -1,5 +1,5 @@
-import { parseTunnelPath } from './paths.js';
-import { serveAccessNotice } from './notices.js';
+import { parseTunnelPath } from './paths.ts';
+import { serveAccessNotice } from './notices.ts';
 
 export function createGatewayHandler({ app, routes, blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders }) {
   return (request, response) => {

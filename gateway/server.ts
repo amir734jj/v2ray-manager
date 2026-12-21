@@ -5,9 +5,9 @@ import {
   createV2rayApi, tunnelActivitySnapshot, registerTransport,
 } from './services';
 import { createGatewayProxy } from './proxy';
-import { createGatewayApp } from './app.js';
+import { createGatewayApp } from './app.ts';
 import { createDatabase, createResourceHistory } from './database';
-import { discoverTrustedProxies } from './services/client-ip.js';
+import { discoverTrustedProxies } from './services/client-ip.ts';
 import { protocolPorts } from '@v2ray-manager/generator';
 
 const logger = createGatewayLogger();

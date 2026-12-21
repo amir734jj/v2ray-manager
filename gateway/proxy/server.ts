@@ -1,15 +1,15 @@
 import httpProxy from 'http-proxy-3';
 import lodash from 'lodash';
-import { parsePort } from '../services/config.js';
-import { createGatewayHandler } from './gateway.js';
-import { createTunnelHandler } from './tunnels.js';
-import { activeTunnelIps, disconnectTunnelSockets } from './sockets.js';
-import { logUpstreamTraffic } from './upstream-traffic.js';
-import { createTunnelDiagnostics } from './diagnostics.js';
-import { createGrpcGateway } from './grpc.js';
-import { createHttpUpgradeGateway } from './httpupgrade.js';
-import { createXhttpGateway } from './xhttp.js';
-import { createTrafficMeter } from '../services/traffic.js';
+import { parsePort } from '../services/config.ts';
+import { createGatewayHandler } from './gateway.ts';
+import { createTunnelHandler } from './tunnels.ts';
+import { activeTunnelIps, disconnectTunnelSockets } from './sockets.ts';
+import { logUpstreamTraffic } from './upstream-traffic.ts';
+import { createTunnelDiagnostics } from './diagnostics.ts';
+import { createGrpcGateway } from './grpc.ts';
+import { createHttpUpgradeGateway } from './httpupgrade.ts';
+import { createXhttpGateway } from './xhttp.ts';
+import { createTrafficMeter } from '../services/traffic.ts';
 import { protocols } from '@v2ray-manager/generator';
 
 export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, trustCloudflareHeaders = 'auto', trustProxy, logTraffic = true, tunnelDiagnostics = false, onDiagnosticsChange }) {

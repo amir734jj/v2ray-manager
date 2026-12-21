@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import { TRAFFIC_WORKER_MESSAGE as MESSAGE } from './traffic-usage-messages.js';
+import { TRAFFIC_WORKER_MESSAGE as MESSAGE } from './traffic-usage-messages.ts';
 
 function restoreError(details) {
   const error = new Error(details.message);
@@ -31,7 +31,7 @@ export async function createTrafficUsageWriter(path) {
 
   function start() {
     if (ready) return ready;
-    const instance = new Worker(new URL('./traffic-usage-worker.js', import.meta.url), { workerData: { path } });
+    const instance = new Worker(new URL('./traffic-usage-worker.ts', import.meta.url), { workerData: { path } });
     worker = instance;
     let resolveReady;
     let rejectReady;

@@ -1,12 +1,12 @@
 import express from 'express';
 import { createAuth } from '../services';
-import { createAuthController } from './auth.js';
-import { createUsersController } from './users.js';
-import { createConnectionsController } from './connections.js';
-import { createBlocklistController } from './blocklist.js';
-import { createStatusController } from './status.js';
-import { createResourceHistoryController } from './resource-history.js';
-import { createPagesController } from './pages.js';
+import { createAuthController } from './auth.ts';
+import { createUsersController } from './users.ts';
+import { createConnectionsController } from './connections.ts';
+import { createBlocklistController } from './blocklist.ts';
+import { createStatusController } from './status.ts';
+import { createResourceHistoryController } from './resource-history.ts';
+import { createPagesController } from './pages.ts';
 
 export function createFrontendController({ blocklist, accounts, tunnels, resourceHistory, ipDetails, diagnostics, secureCookies = true } = {}) {
   const router = express.Router({ strict: true, caseSensitive: true });

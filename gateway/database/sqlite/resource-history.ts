@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { DataTypes, Op, QueryTypes, Sequelize } from 'sequelize';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createTrafficUsageWriter } from './traffic-usage-writer.js';
-import { createSubscriptionActivity } from './subscription-activity.js';
-import { createDestinations } from './destinations.js';
+import { createTrafficUsageWriter } from './traffic-usage-writer.ts';
+import { createSubscriptionActivity } from './subscription-activity.ts';
+import { createDestinations } from './destinations.ts';
 
 export const RESOURCE_RANGES = {
   '5m': 5 * 60 * 1000,

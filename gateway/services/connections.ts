@@ -2,12 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
 import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
-import { publicConnection } from '../database/postgres/tunnel-connections.js';
-import { parseTunnelPath } from '../proxy/paths.js';
-import { isIpLimitReached } from '../proxy/sockets.js';
-import { createDestinationMonitor } from './destinations.js';
-import { createDestinationSummary } from './destination-summary.js';
-import { TRAFFIC_WORKER_MESSAGE } from '../database/sqlite/traffic-usage-messages.js';
+import { publicConnection } from '../database/postgres/tunnel-connections.ts';
+import { parseTunnelPath } from '../proxy/paths.ts';
+import { isIpLimitReached } from '../proxy/sockets.ts';
+import { createDestinationMonitor } from './destinations.ts';
+import { createDestinationSummary } from './destination-summary.ts';
+import { TRAFFIC_WORKER_MESSAGE } from '../database/sqlite/traffic-usage-messages.ts';
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const tokenHash = token => createHash('sha256').update(token).digest('hex');

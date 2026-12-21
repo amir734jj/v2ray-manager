@@ -17,7 +17,7 @@ export function createDestinationSummary({ logger }) {
 
   function start() {
     if (worker) return worker;
-    const instance = new Worker(new URL('./destination-summary-worker.js', import.meta.url));
+    const instance = new Worker(new URL('./destination-summary-worker.ts', import.meta.url));
     worker = instance;
     instance.on('message', message => {
       if (worker !== instance) return;

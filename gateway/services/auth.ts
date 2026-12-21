@@ -5,7 +5,7 @@ import { Strategy as CustomStrategy } from 'passport-custom';
 import { Strategy as LocalStrategy } from 'passport-local';
 import {
   authenticateSession, verifyAccount,
-} from './accounts.js';
+} from './accounts.ts';
 
 export function isSameOrigin(headers) {
   let origin;

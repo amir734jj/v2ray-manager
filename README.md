@@ -84,7 +84,7 @@ npm ci
 npm run build
 # Set DATABASE_URL, V2RAY_HOST, V2RAY_API_ADDRESS, and
 # GATEWAY_SECURE_COOKIES=false for local HTTP.
-bun gateway/server.js
+bun gateway/server.ts
 ```
 
 For frontend development, run `npm run dev` in another terminal. Keep secure

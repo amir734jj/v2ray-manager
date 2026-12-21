@@ -53,7 +53,7 @@ services:
       - traefik.http.services.v2ray-manager-xhttp.loadbalancer.server.port=${GATEWAY_XHTTP_PORT-53233}
       - traefik.http.services.v2ray-manager-xhttp.loadbalancer.server.scheme=h2c
     healthcheck:
-      test: ["CMD", "bun", "/app/gateway/healthcheck.js"]
+      test: ["CMD", "bun", "/app/gateway/healthcheck.ts"]
       interval: 30s
       timeout: 5s
       retries: 3
