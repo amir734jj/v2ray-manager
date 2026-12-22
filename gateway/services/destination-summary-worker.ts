@@ -63,7 +63,7 @@ const exactCategories = [
 
 const otherCategory = 'other';
 const categoryColorIndexes = new Map(
-  [...new Set([...training, ...exactCategories].map(([category]) => category).concat(otherCategory))]
+  [...new Set([...training, ...exactCategories].map(([category]) => category))]
     .map((category, index) => [category, index]),
 );
 
@@ -135,7 +135,7 @@ parentPort.on('message', ({ id, groups, retentionHours }) => {
       name,
       count,
       percentage: total ? Math.round(count * 100 / total) : 0,
-      colorIndex: categoryColorIndexes.get(name),
+      colorIndex: name === otherCategory ? null : categoryColorIndexes.get(name),
     })).sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 
     const meaningful = rankedCategories.filter(category => category.name !== otherCategory);

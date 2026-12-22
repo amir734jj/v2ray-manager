@@ -1,16 +1,41 @@
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { formatHex } from 'culori';
+import { clampChroma, converter, differenceCiede2000, formatHex } from 'culori';
 import { api, errorMessage } from '../api.ts';
 import Table from '../components/Table.tsx';
 
-function categoryColor(index: number) {
-  const hue = (index * 137.508) % 360;
-  return formatHex({ mode: 'hsl', h: hue, s: 0.65, l: 0.70 });
+const colorDistance = differenceCiede2000();
+const toRgb = converter('rgb');
+const colorCandidates = [0.64, 0.75].flatMap(lightness =>
+  Array.from({ length: 24 }, (_, index) => ({
+    hue: index * 15,
+    color: toRgb(clampChroma({ mode: 'oklch', l: lightness, c: 0.13, h: index * 15 }, 'oklch', 'rgb')),
+  })),
+);
+const categoryPalette = [];
+
+function categoryColor(index: number | null) {
+  if (index === null) return '#78838d';
+  while (categoryPalette.length <= index && colorCandidates.length) {
+    let bestIndex = 0;
+    let bestDistance = -Infinity;
+    colorCandidates.forEach((candidate, candidateIndex) => {
+      const distance = categoryPalette.length
+        ? Math.min(...categoryPalette.map(color => colorDistance(candidate.color, color)))
+        : -Math.abs(candidate.hue - 240);
+      if (distance > bestDistance) {
+        bestDistance = distance;
+        bestIndex = candidateIndex;
+      }
+    });
+    categoryPalette.push(colorCandidates.splice(bestIndex, 1)[0].color);
+  }
+  if (index < categoryPalette.length) return formatHex(categoryPalette[index]);
+  return formatHex({ mode: 'hsl', h: (index * 137.508) % 360, s: 0.55, l: 0.65 });
 }
 
 function CategoryBarChart({ summaries }) {
-  const categoryIndexes = new Map<string, number>();
+  const categoryIndexes = new Map<string, number | null>();
   for (const summary of summaries) {
     for (const category of summary.categories ?? []) categoryIndexes.set(category.name, category.colorIndex);
   }
