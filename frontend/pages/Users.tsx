@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { api, errorMessage } from '../api.js';
-import { useResource } from '../useResource.js';
+import { api, errorMessage } from '../api.ts';
+import { useResource } from '../useResource.ts';
 
 function UserList() {
   const { data, error: refreshError, loading, refresh } = useResource('/api/users');

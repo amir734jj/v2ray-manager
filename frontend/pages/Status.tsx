@@ -3,14 +3,14 @@ import { useState } from 'preact/hooks';
 import { Link } from 'preact-router/match';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage } from '../api.js';
-import Table from '../components/Table.jsx';
-import ResourceCharts from '../components/ResourceCharts.jsx';
-import Rate from '../components/TrafficRate.jsx';
-import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
-import TunnelDiagnostics from '../components/TunnelDiagnostics.jsx';
-import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.jsx';
-import { useResource } from '../useResource.js';
+import { api, errorMessage } from '../api.ts';
+import Table from '../components/Table.tsx';
+import ResourceCharts from '../components/ResourceCharts.tsx';
+import Rate from '../components/TrafficRate.tsx';
+import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.tsx';
+import TunnelDiagnostics from '../components/TunnelDiagnostics.tsx';
+import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.tsx';
+import { useResource } from '../useResource.ts';
 
 function Counters({ rows, countries = false }) {
   const visibleRows = lodash.orderBy(
@@ -174,7 +174,7 @@ function ConnectionType({ protocol, transport }) {
 }
 
 function StatusContent({ user, subscriptionResource }) {
-  const { data: status, error: refreshError, loading, refresh, lastUpdatedAt } = useResource('/api/status.json');
+  const { data: status, error: refreshError, loading, refresh, lastUpdatedAt } = useResource('/api/status.tson');
   const [expandedIp, setExpandedIp] = useState(new URLSearchParams(location.search).get('client'));
   const [showHistory, setShowHistory] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -338,7 +338,7 @@ function StatusContent({ user, subscriptionResource }) {
       <p class="text-body-secondary">Uses trusted Cloudflare country data, falling back to IP geolocation. Pending or unavailable lookups appear as Unknown.</p>
       <Counters rows={status.countries} countries />
       <footer class="mt-4 small text-body-secondary">
-        <p>Started <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime <span class="font-monospace">{status.uptimeSeconds}s</span> - <a href="/api/status.json" data-native>JSON snapshot</a></p>
+        <p>Started <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime <span class="font-monospace">{status.uptimeSeconds}s</span> - <a href="/api/status.tson" data-native>JSON snapshot</a></p>
         <p>Counts reset on restart. Healthy listeners do not prove authenticated browsing works.</p>
       </footer>
     </>}

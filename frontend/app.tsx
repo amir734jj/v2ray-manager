@@ -7,16 +7,16 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'uplot/dist/uPlot.min.css';
 import './fonts.css';
 import './styles.css';
-import { api, errorMessage } from './api.js';
-import Navbar from './components/Navbar.jsx';
-import BlockedIps from './pages/BlockedIps.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
-import Status from './pages/Status.jsx';
-import Users from './pages/Users.jsx';
-import Subscriptions from './pages/Subscriptions.jsx';
-import Destinations from './pages/Destinations.jsx';
-import { RealtimeContext } from './realtime.js';
+import { api, errorMessage } from './api.ts';
+import Navbar from './components/Navbar.tsx';
+import BlockedIps from './pages/BlockedIps.tsx';
+import Login from './pages/Login.tsx';
+import Register from './pages/Register.tsx';
+import Status from './pages/Status.tsx';
+import Users from './pages/Users.tsx';
+import Subscriptions from './pages/Subscriptions.tsx';
+import Destinations from './pages/Destinations.tsx';
+import { RealtimeContext } from './realtime.ts';
 
 function Protected({ user, children }) {
   useEffect(() => {

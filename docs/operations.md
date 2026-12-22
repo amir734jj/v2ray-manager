@@ -429,7 +429,7 @@ The gateway Docker build uses Node LTS/npm (`node:lts-bookworm-slim`) to install
 browser assets, then runs the gateway with `oven/bun:latest` as the non-root
 `bun` user. Both stages use Debian for native dependency compatibility. Pull
 the base image when rebuilding to pick up newer Bun releases. The offline profile
-generator still uses Node. The gateway healthcheck also uses Bun.
+generator is TypeScript and runs on Node's native TypeScript support. The gateway healthcheck also uses Bun.
 Bun has no `lts` image tag; `latest` tracks its stable releases.
 The gateway authorizes tunnels in memory and forwards WebSockets directly to
 V2Ray's protocol ports. There are no intermediate proxy workers or loopback

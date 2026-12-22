@@ -20,7 +20,7 @@ COPY gateway/package.json ./gateway/
 COPY generator/package.json ./generator/
 RUN npm ci --workspace gateway --omit=dev
 COPY gateway/ ./gateway/
-COPY generator/package.json generator/connections.js ./generator/
+COPY generator/package.json generator/connections.ts ./generator/
 
 FROM oven/bun:latest
 RUN mkdir -p /data/metrics && chown bun:bun /data/metrics

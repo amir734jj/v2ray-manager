@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import QRCode from 'qrcode';
-import { api, errorMessage } from '../api.js';
+import { api, errorMessage } from '../api.ts';
 
 function profileLabel(key) {
   const [protocol, transport, alpn, ...mode] = key.split('-');
@@ -21,7 +21,7 @@ function Download({ label, value, qr, filename, config }) {
       <a class="btn btn-sm btn-outline-primary" download={`${filename}.txt`}
         href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${value}\n`)}`}>Download link</a>
       <a class="btn btn-sm btn-outline-primary" download={`${filename}-qr.png`} href={qr}>Download QR code</a>
-      {config && <a class="btn btn-sm btn-outline-primary" download={`${filename}.json`}
+      {config && <a class="btn btn-sm btn-outline-primary" download={`${filename}.tson`}
         href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(config, null, 2) + '\n')}`}>Download JSON</a>}
     </div>
   </div>;
@@ -77,7 +77,7 @@ export default function SubscriptionDownloads({ connection }) {
           qr={subscriptionQr} filename="subscription" />}
         {connection.subscriptionUrl && <a class="btn btn-sm btn-outline-secondary"
           href={`${connection.subscriptionUrl}/status`} target="_blank" rel="noopener noreferrer">Check subscription IP limit</a>}
-        {combinedConfig && <a class="btn btn-sm btn-outline-primary justify-self-start" download="client.json"
+        {combinedConfig && <a class="btn btn-sm btn-outline-primary justify-self-start" download="client.tson"
           href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(combinedConfig, null, 2) + '\n')}`}>Download combined JSON</a>}
         {profiles?.map(({ protocol, link, qr, config }) => <Download key={protocol} label={profileLabel(protocol)}
           value={link} qr={qr} filename={protocol} config={config} />)}

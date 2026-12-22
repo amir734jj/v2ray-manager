@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
-import { api, errorMessage } from '../api.js';
+import { api, errorMessage } from '../api.ts';
 
 const ranges = [['30d', 'Last 30 days'], ['7d', 'Last 7 days'], ['24h', 'Last 24 hours'], ['6h', 'Last 6 hours']];
 const formatBytes = value => prettyBytes(Number(value), { binary: true });

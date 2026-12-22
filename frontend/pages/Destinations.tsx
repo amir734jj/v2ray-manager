@@ -1,9 +1,17 @@
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { api, errorMessage } from '../api.js';
-import Table from '../components/Table.jsx';
+import { formatHex } from 'culori';
+import { api, errorMessage } from '../api.ts';
+import Table from '../components/Table.tsx';
 
-const categoryColors = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5'];
+function categoryColor(category) {
+  let hash = 0;
+  for (let index = 0; index < category.length; index++) {
+    hash = ((hash << 5) - hash + category.charCodeAt(index)) | 0;
+  }
+  const hue = (Math.abs(hash) * 137.508) % 360;
+  return formatHex({ mode: 'hsl', h: hue, s: 0.65, l: 0.70 });
+}
 
 function CategoryBarChart({ summaries }) {
   return <div class="d-grid gap-3" role="img" aria-label="Destination categories by subscription">
@@ -18,7 +26,7 @@ function CategoryBarChart({ summaries }) {
           style={{
             width: `${category.percentage}%`,
             minWidth: category.percentage > 0 ? '2px' : 0,
-            background: categoryColors[index % categoryColors.length],
+            background: categoryColor(category.name),
           }}
           aria-label={`${category.name}: ${category.count} domains`} />
         )}
@@ -27,7 +35,7 @@ function CategoryBarChart({ summaries }) {
         {summary.categories.map((category, index) => <span key={category.name} class={`text-break ${index > 0 ? 'ms-3' : ''}`}>
           <span aria-hidden="true" class="d-inline-block rounded me-1" style={{
             width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem',
-            background: categoryColors[index % categoryColors.length],
+            background: categoryColor(category.name),
           }} />
           {category.name}
         </span>)}

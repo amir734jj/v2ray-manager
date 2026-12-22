@@ -1,4 +1,4 @@
-import AccountForm from '../components/AccountForm.jsx';
+import AccountForm from '../components/AccountForm.tsx';
 
 export default function Register({ onRegistered }) {
   return <AccountForm registering onSuccess={onRegistered} />;

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { errorMessage } from '../api.js';
-import Table from './Table.jsx';
+import { errorMessage } from '../api.ts';
+import Table from './Table.tsx';
 
 function eventLabel(event) {
   if (event.type === 'rejected') return `Upgrade rejected (HTTP ${event.statusCode})`;

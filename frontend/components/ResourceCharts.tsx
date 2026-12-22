@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
-import { api, errorMessage } from '../api.js';
+import { api, errorMessage } from '../api.ts';
 
 const ranges = [
   ['5m', 'Last 5 minutes'],

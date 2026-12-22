@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage } from '../api.js';
-import TrafficRate from '../components/TrafficRate.jsx';
-import SubscriptionDownloads from '../components/SubscriptionDownloads.jsx';
-import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
-import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.jsx';
-import { useResource } from '../useResource.js';
+import { api, errorMessage } from '../api.ts';
+import TrafficRate from '../components/TrafficRate.tsx';
+import SubscriptionDownloads from '../components/SubscriptionDownloads.tsx';
+import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.tsx';
+import { useResource } from '../useResource.ts';
 
 function Timestamp({ value, empty }) {
   return value ? <time dateTime={value}>{new Date(value).toLocaleString()}</time> : empty;
@@ -179,10 +178,6 @@ function SubscriptionList() {
               <div class="col"><dt class="small text-body-secondary">Core upload total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.uploadBytes ?? null} status={data.coreStats?.status} /></dd></div>
               <div class="col"><dt class="small text-body-secondary">Core download total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.downloadBytes ?? null} status={data.coreStats?.status} /></dd></div>
             </dl>
-            <ProtocolTransportMatrix
-              activeProtocolTransports={connection.gateway.activeProtocolTransports}
-              subscriptionName={connection.name}
-              title="Protocol / transport usage" />
             <TrafficHistoryPanel connection={connection} />
             <div class="mt-3">
               <h3 class="h6">Connected IPs</h3>

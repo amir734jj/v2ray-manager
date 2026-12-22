@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
-import { RealtimeContext } from './realtime.js';
+import { RealtimeContext } from './realtime.ts';
 
-const resources = { '/api/status.json': 'status', '/api/users': 'users', '/api/connections': 'connections' };
+const resources = { '/api/status.tson': 'status', '/api/users': 'users', '/api/connections': 'connections' };
 
 export function useResource(path) {
   const socket = useContext(RealtimeContext);
