@@ -9,6 +9,7 @@ import ResourceCharts from '../components/ResourceCharts.jsx';
 import Rate from '../components/TrafficRate.jsx';
 import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
 import TunnelDiagnostics from '../components/TunnelDiagnostics.jsx';
+import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.jsx';
 import { useResource } from '../useResource.js';
 
 function Counters({ rows, countries = false }) {
@@ -48,6 +49,10 @@ function OnlineSubscriptions({ resource }) {
     data ? data.connections.filter(connection => connection.gateway.openTunnels > 0) : [],
     connection => connection.name.toLowerCase(),
     'id',
+  );
+  const activeProtocolTransports = lodash.uniqBy(
+    lodash.flatMap(online, connection => connection.gateway.activeProtocolTransports ?? []),
+    item => `${item.protocol}:${item.transport}`,
   );
 
   return <section class="mb-4" aria-labelledby="online-subscriptions">
@@ -108,6 +113,9 @@ function OnlineSubscriptions({ resource }) {
           </td></tr>}
         </Table>
       </div>
+      <ProtocolTransportMatrix
+        activeProtocolTransports={activeProtocolTransports}
+        title="Active protocol / transport combinations" />
     </>}
   </section>;
 }

@@ -150,7 +150,9 @@ export function trackConnection(transport, protocol, connection, {
       ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : 'Unknown',
     connectedAt,
   } : null;
-  const clientTraffic = traffic.track(connection, bufferedBytes, Boolean(client), { groupId: tunnelId, connectedAt });
+  const clientTraffic = traffic.track(connection, bufferedBytes, Boolean(client), {
+    groupId: tunnelId, connectedAt, protocol, transport,
+  });
   if (client) clients.set(client, { traffic: clientTraffic, country: countryStats });
   for (const row of [counter, countryStats, countryStats.row]) {
     row.active++;

@@ -4,6 +4,7 @@ import { api, errorMessage } from '../api.js';
 import TrafficRate from '../components/TrafficRate.jsx';
 import SubscriptionDownloads from '../components/SubscriptionDownloads.jsx';
 import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.jsx';
+import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.jsx';
 import { useResource } from '../useResource.js';
 
 function Timestamp({ value, empty }) {
@@ -14,6 +15,7 @@ function CoreBytes({ value, status }) {
   if (value === null) return status === 'error' ? 'Unavailable' : 'Collecting...';
   return <span class="font-monospace" title={`${value} bytes`}>{prettyBytes(Number(value), { binary: true })}</span>;
 }
+
 
 function IpLimitForm({ connection, busy, onSave }) {
   const [limit, setLimit] = useState(String(connection.maxConcurrentIps));
@@ -177,6 +179,9 @@ function SubscriptionList() {
               <div class="col"><dt class="small text-body-secondary">Core upload total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.uploadBytes ?? null} status={data.coreStats?.status} /></dd></div>
               <div class="col"><dt class="small text-body-secondary">Core download total</dt><dd class="mb-0"><CoreBytes value={connection.coreTraffic?.downloadBytes ?? null} status={data.coreStats?.status} /></dd></div>
             </dl>
+            <ProtocolTransportMatrix
+              activeProtocolTransports={connection.gateway.activeProtocolTransports}
+              title="Protocol / transport usage" />
             <TrafficHistoryPanel connection={connection} />
             <div class="mt-3">
               <h3 class="h6">Connected IPs</h3>
