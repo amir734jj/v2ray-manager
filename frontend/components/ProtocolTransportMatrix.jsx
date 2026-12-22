@@ -21,7 +21,7 @@ export default function ProtocolTransportMatrix({
 
   return <section class="mt-3" aria-label={title}>
     <h3 class="h6">{title}</h3>
-    <p class="small text-body-secondary">Filled boxes show protocol and transport combinations with open tunnels.</p>
+    <p class="small text-body-secondary">Subscription names identify combinations with open tunnels. A dash means no open tunnel.</p>
     <div class="table-responsive" tabIndex={0} role="region" aria-label={`${title} matrix`}>
       <table class="table table-bordered align-middle text-center mb-0" style={{ minWidth: '34rem' }}>
         <thead>
@@ -39,17 +39,16 @@ export default function ProtocolTransportMatrix({
                 left.localeCompare(right));
               const inUse = names.length > 0 || usersByCombination.has(key);
               return <td key={transport.key}>
-                <div class="d-flex flex-column align-items-center justify-content-center gap-1"
+                <div class="d-flex flex-column align-items-center justify-content-center gap-1 min-vh-0"
                   aria-label={`${protocol} / ${transport.label}: ${inUse ? `in use by ${names.join(', ') || 'this subscription'}` : 'not in use'}`}
                   title={`${protocol} / ${transport.label}: ${inUse ? `in use by ${names.join(', ') || 'this subscription'}` : 'not in use'}`}>
-                  <span
-                    class={`d-inline-block border rounded ${inUse ? 'bg-primary border-primary' : 'bg-body border-secondary'}`}
-                    style={{ width: '1.25rem', height: '1.25rem', opacity: inUse ? 1 : 0.35 }}
-                    role="img"
-                    aria-hidden="true" />
-                  {names.length > 0 && <div class="small text-break lh-sm">
-                    {names.map(name => <div key={name}>{name}</div>)}
-                  </div>}
+                  {inUse
+                    ? names.length > 0
+                      ? <div class="d-flex flex-column align-items-center gap-1 text-break">
+                        {names.map(name => <span key={name} class="badge text-bg-primary text-wrap">{name}</span>)}
+                      </div>
+                      : <span class="badge text-bg-primary">Active</span>
+                    : <span class="text-body-secondary" aria-hidden="true">—</span>}
                 </div>
               </td>;
             })}
