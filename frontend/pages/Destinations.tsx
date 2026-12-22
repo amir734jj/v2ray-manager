@@ -4,43 +4,47 @@ import { formatHex } from 'culori';
 import { api, errorMessage } from '../api.ts';
 import Table from '../components/Table.tsx';
 
-function categoryColor(category) {
-  let hash = 0;
-  for (let index = 0; index < category.length; index++) {
-    hash = ((hash << 5) - hash + category.charCodeAt(index)) | 0;
-  }
-  const hue = (Math.abs(hash) * 137.508) % 360;
+function categoryColor(index: number) {
+  const hue = (index * 137.508) % 360;
   return formatHex({ mode: 'hsl', h: hue, s: 0.65, l: 0.70 });
 }
 
 function CategoryBarChart({ summaries }) {
-  return <div class="d-grid gap-3" role="img" aria-label="Destination categories by subscription">
-    {summaries.map(summary => <div key={summary.subscriptionId}>
-      <div class="d-flex justify-content-between gap-2 mb-1">
-        <span class="fw-semibold text-break">{summary.subscriptionName}</span>
-        <span class="small text-body-secondary flex-shrink-0">{summary.domainCount} domains</span>
-      </div>
-      {summary.categories?.length ? <div class="d-flex overflow-hidden rounded" style={{ height: '1.75rem', background: 'rgba(128, 128, 128, 0.15)' }}>
-        {summary.categories.map((category, index) => <div key={category.name}
-          title={`${category.name}: ${category.count} domains`}
-          style={{
-            width: `${category.percentage}%`,
-            minWidth: category.percentage > 0 ? '2px' : 0,
-            background: categoryColor(category.name),
-          }}
-          aria-label={`${category.name}: ${category.count} domains`} />
-        )}
-      </div> : <div class="small text-body-secondary">No categorized domains.</div>}
-      {summary.categories?.length > 0 && <div class="d-flex flex-wrap gap-y-1 mt-2 small">
-        {summary.categories.map((category, index) => <span key={category.name} class={`text-break ${index > 0 ? 'ms-3' : ''}`}>
-          <span aria-hidden="true" class="d-inline-block rounded me-1" style={{
-            width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem',
-            background: categoryColor(category.name),
-          }} />
-          {category.name}
-        </span>)}
-      </div>}
-    </div>)}
+  const categoryIndexes = new Map<string, number>();
+  for (const summary of summaries) {
+    for (const category of summary.categories ?? []) categoryIndexes.set(category.name, category.colorIndex);
+  }
+  const categories = [...categoryIndexes].sort(([a], [b]) => a.localeCompare(b));
+
+  return <div>
+    {categories.length > 0 && <div class="d-flex flex-wrap gap-3 mb-3 small" aria-label="Category legend">
+      {categories.map(([category, index]) => <span key={category} class="text-break">
+        <span aria-hidden="true" class="d-inline-block rounded me-1" style={{
+          width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem',
+          background: categoryColor(index),
+        }} />
+        {category}
+      </span>)}
+    </div>}
+    <div class="d-grid gap-3">
+      {summaries.map(summary => {
+        const segments = [...(summary.categories ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+        return <div key={summary.subscriptionId}>
+          <div class="d-flex justify-content-between gap-2 mb-1">
+            <span class="fw-semibold text-break">{summary.subscriptionName}</span>
+            <span class="small text-body-secondary flex-shrink-0">{summary.domainCount} domains</span>
+          </div>
+          {segments.length ? <div class="d-flex overflow-hidden rounded" style={{ height: '1.75rem' }}
+            role="img" aria-label={`${summary.subscriptionName}: ${segments.map(category =>
+              `${category.name} ${category.count} domains (${category.percentage}%)`).join(', ')}`}>
+            {segments.map(category => <div key={category.name}
+              title={`${category.name}: ${category.count} domains (${category.percentage}%)`}
+              style={{ flex: `${category.count} 1 0%`, background: categoryColor(category.colorIndex) }} />
+            )}
+          </div> : <div class="small text-body-secondary">No categorized domains.</div>}
+        </div>;
+      })}
+    </div>
   </div>;
 }
 

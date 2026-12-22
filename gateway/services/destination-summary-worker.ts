@@ -61,6 +61,12 @@ const exactCategories = [
   ['operating system updates', ['windowsupdate.microsoft.com', 'update.microsoft.com', 'itunes.apple.com', 'appldnld.apple.com', 'playstation.net', 'nintendo.net']],
 ];
 
+const otherCategory = 'other';
+const categoryColorIndexes = new Map(
+  [...new Set([...training, ...exactCategories].map(([category]) => category).concat(otherCategory))]
+    .map((category, index) => [category, index]),
+);
+
 function exactCategory(domain) {
   for (const [category, suffixes] of exactCategories) {
     for (const suffix of suffixes) {
@@ -84,7 +90,7 @@ function classify(domain) {
   const top = classifications[0];
   const next = classifications[1];
   const confidence = top && next ? top.value - next.value : 0;
-  if (!top || top.value < 0.01 || confidence < 0.01) return { category: 'other', service: registrableDomain(domain) };
+  if (!top || top.value < 0.01 || confidence < 0.01) return { category: otherCategory, service: registrableDomain(domain) };
   return { category: top.label, service: registrableDomain(domain) };
 }
 
@@ -129,9 +135,10 @@ parentPort.on('message', ({ id, groups, retentionHours }) => {
       name,
       count,
       percentage: total ? Math.round(count * 100 / total) : 0,
+      colorIndex: categoryColorIndexes.get(name),
     })).sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 
-    const meaningful = rankedCategories.filter(category => category.name !== 'other');
+    const meaningful = rankedCategories.filter(category => category.name !== otherCategory);
     const topCategories = meaningful.slice(0, 3);
     let sentence = 'No domains observed in the retained period.';
     if (total) {
