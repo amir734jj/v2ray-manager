@@ -14,22 +14,22 @@ function CategoryBarChart({ summaries }) {
       </div>
       {summary.categories?.length ? <div class="d-flex overflow-hidden rounded" style={{ height: '1.75rem', background: 'rgba(128, 128, 128, 0.15)' }}>
         {summary.categories.map((category, index) => <div key={category.name}
-          title={`${category.name}: ${category.count} domains (${category.percentage}%)`}
+          title={`${category.name}: ${category.count} domains`}
           style={{
             width: `${category.percentage}%`,
             minWidth: category.percentage > 0 ? '2px' : 0,
             background: categoryColors[index % categoryColors.length],
           }}
-          aria-label={`${category.name} ${category.percentage}%`} />
+          aria-label={`${category.name}: ${category.count} domains`} />
         )}
       </div> : <div class="small text-body-secondary">No categorized domains.</div>}
-      {summary.categories?.length > 0 && <div class="d-flex flex-wrap gap-x-3 gap-y-1 mt-2 small">
-        {summary.categories.map((category, index) => <span key={category.name} class="text-break">
+      {summary.categories?.length > 0 && <div class="d-flex flex-wrap gap-y-1 mt-2 small">
+        {summary.categories.map((category, index) => <span key={category.name} class={`text-break ${index > 0 ? 'ms-3' : ''}`}>
           <span aria-hidden="true" class="d-inline-block rounded me-1" style={{
             width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem',
             background: categoryColors[index % categoryColors.length],
           }} />
-          {category.name}: <span class="font-monospace">{category.percentage}%</span>
+          {category.name}
         </span>)}
       </div>}
     </div>)}
