@@ -565,7 +565,7 @@ export function createConnectionService({ connections, api, host, grpcHost, http
         };
       });
     },
-    async searchDestinations({ q = '', cursor, range = '24h' } = {}) {
+    async searchDestinations({ q = '', cursor } = {}) {
       if (typeof q !== 'string' || q.length > 253) {
         throw createError(400, 'Destination search must contain at most 253 characters');
       }
@@ -583,11 +583,6 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           query,
           after,
         });
-        const destinationHistory = await destinations.history(ids, range);
-        destinationHistory.subscriptions = lodash.map(destinationHistory.subscriptions, item => ({
-          ...item,
-          name: names.get(item.id),
-        }));
         const last = lodash.last(result.rows);
         return {
           destinations: lodash.map(result.rows, row => ({
@@ -606,7 +601,6 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           })),
           destinationStats: destinationMonitor.status(),
           destinationRetentionHours: destinations.getRetentionHours(),
-          destinationHistory,
         };
       });
     },

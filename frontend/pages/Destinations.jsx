@@ -1,79 +1,39 @@
 import { Fragment } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import uPlot from 'uplot';
+import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import Table from '../components/Table.jsx';
 
-const destinationRanges = [['6h', 'Last 6 hours'], ['24h', 'Last 24 hours']];
-const destinationPalette = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5', '#79dfc1', '#c5b3e6'];
+const categoryColors = ['#6ea8fe', '#75b798', '#ffda6a', '#ea868f', '#a98eda', '#6edff6', '#feb272', '#e685b5'];
 
-function DestinationActivityPlot({ history }) {
-  const container = useRef(null);
-  const chart = useRef(null);
-  const bounds = useRef(null);
-
-  useEffect(() => {
-    const styles = getComputedStyle(container.current);
-    const color = styles.getPropertyValue('--bs-body-color').trim() || '#adb5bd';
-    const fontFamily = styles.getPropertyValue('--font-geist-mono').trim();
-    const tickFont = `12px ${fontFamily}`;
-    const subscriptions = history.subscriptions ?? [];
-    const plot = new uPlot({
-      width: Math.max(1, container.current.clientWidth),
-      height: 230,
-      tzDate: timestamp => new Date(timestamp * 1000),
-      scales: { x: { time: true }, y: { range: [0, 1] } },
-      axes: [
-        { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' } },
-        { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' }, size: 70,
-          values: (_plot, values) => values.map(value => Math.round(value).toLocaleString()) },
-      ],
-      series: [
-        { label: 'Time', value: (_plot, value) => value == null ? '—' : new Date(value * 1000).toLocaleString() },
-        ...subscriptions.map((subscription, index) => ({
-          label: subscription.name ?? subscription.id,
-          stroke: destinationPalette[index % destinationPalette.length],
-          width: 2,
-          points: { show: true, size: 5 },
-          value: (_plot, value) => value == null ? '—' : Math.round(value).toLocaleString(),
-        })),
-      ],
-    }, [[], ...subscriptions.map(() => [])], container.current);
-    chart.current = plot;
-    const observer = new ResizeObserver(entries => {
-      const width = Math.floor(entries[0].contentRect.width);
-      if (width > 0) plot.setSize({ width, height: 230 });
-    });
-    observer.observe(container.current);
-    return () => {
-      observer.disconnect();
-      plot.destroy();
-      chart.current = null;
-    };
-  }, [history.bucketCount]);
-
-  useEffect(() => {
-    const plot = chart.current;
-    if (!plot) return;
-    const subscriptions = history.subscriptions ?? [];
-    const timestamps = Array.from({ length: history.bucketCount }, (_, index) =>
-      (history.start + (index + 1) * 60 * 60 * 1000) / 1000);
-    plot.setData([timestamps, ...subscriptions.map(subscription => subscription.values)], false);
-    plot.setScale('x', { min: timestamps[0], max: timestamps.at(-1) });
-    const maximum = subscriptions.reduce((top, subscription) =>
-      subscription.values.reduce((max, value) => Math.max(max, value), top), 0);
-    plot.setScale('y', { min: 0, max: maximum || 1 });
-    bounds.current = { start: timestamps[0], end: timestamps.at(-1) };
-  }, [history]);
-
-  return <>
-    <div ref={container} role="img" aria-label="Domain observations per hourly interval for each subscription" />
-    <button class="btn btn-sm btn-outline-secondary mt-2" onClick={() => {
-      if (chart.current && bounds.current) {
-        chart.current.setScale('x', { min: bounds.current.start, max: bounds.current.end });
-      }
-    }} aria-label="Reset zoom for domain activity history">Reset zoom</button>
-  </>;
+function CategoryBarChart({ summaries }) {
+  return <div class="d-grid gap-3" role="img" aria-label="Destination categories by subscription">
+    {summaries.map(summary => <div key={summary.subscriptionId}>
+      <div class="d-flex justify-content-between gap-2 mb-1">
+        <span class="fw-semibold text-break">{summary.subscriptionName}</span>
+        <span class="small text-body-secondary flex-shrink-0">{summary.domainCount} domains</span>
+      </div>
+      {summary.categories?.length ? <div class="d-flex overflow-hidden rounded" style={{ height: '1.75rem', background: 'rgba(128, 128, 128, 0.15)' }}>
+        {summary.categories.map((category, index) => <div key={category.name}
+          title={`${category.name}: ${category.count} domains (${category.percentage}%)`}
+          style={{
+            width: `${category.percentage}%`,
+            minWidth: category.percentage > 0 ? '2px' : 0,
+            background: categoryColors[index % categoryColors.length],
+          }}
+          aria-label={`${category.name} ${category.percentage}%`} />
+        )}
+      </div> : <div class="small text-body-secondary">No categorized domains.</div>}
+      {summary.categories?.length > 0 && <div class="d-flex flex-wrap gap-x-3 gap-y-1 mt-2 small">
+        {summary.categories.map((category, index) => <span key={category.name} class="text-break">
+          <span aria-hidden="true" class="d-inline-block rounded me-1" style={{
+            width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem',
+            background: categoryColors[index % categoryColors.length],
+          }} />
+          {category.name}: <span class="font-monospace">{category.percentage}%</span>
+        </span>)}
+      </div>}
+    </div>)}
+  </div>;
 }
 
 function RetentionForm({ hours, onSave }) {
@@ -126,11 +86,12 @@ function RetentionForm({ hours, onSave }) {
 function DestinationList() {
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState({ query: '', cursors: [null] });
-  const [range, setRange] = useState('24h');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [retentionHours, setRetentionHours] = useState(null);
+  const [summariesOpen, setSummariesOpen] = useState(false);
+  const [domainsOpen, setDomainsOpen] = useState(false);
 
   function navigate(next) {
     setData(null);
@@ -145,7 +106,7 @@ function DestinationList() {
     setError('');
     setLoading(true);
     api.get('/api/destinations', {
-      params: { q: search.query, cursor: search.cursors.at(-1) ?? undefined, range },
+      params: { q: search.query, cursor: search.cursors.at(-1) ?? undefined },
       signal: controller.signal,
     }).then(response => {
       if (active) {
@@ -161,7 +122,7 @@ function DestinationList() {
       active = false;
       controller.abort();
     };
-  }, [search, range]);
+  }, [search]);
 
   return <>
     {retentionHours !== null && <RetentionForm hours={retentionHours}
@@ -188,60 +149,73 @@ function DestinationList() {
     {data?.destinationStats?.status === 'loading' && <p role="status">Waiting for the V2Ray destination stream...</p>}
     {loading && <p role="status">Loading destinations...</p>}
     {data && <>
-      <section class="mb-4" aria-label="Destination activity history">
-        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
-          <h2 class="h5 mb-0">Domain activity history</h2>
-          <label for="destination-range">Time range</label>
-          <select id="destination-range" class="form-select w-auto" value={range}
-            onChange={event => setRange(event.currentTarget.value)}>
-            {destinationRanges.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-          </select>
-        </div>
+      {data.destinationSummaries?.length > 0 && <section class="mb-4" aria-label="Destination category chart">
+        <h2 class="h5">Domain category distribution</h2>
         <p class="small text-body-secondary">
-          Domains observed in each hourly interval, grouped by subscription. Counts show the latest observation for each domain.
-          The graph refreshes when the page is refreshed or the time range changes.
+          Category share by subscription within the retained domain period. Each segment represents the percentage of unique domains.
         </p>
-        {data.destinationHistory?.subscriptions?.some(subscription =>
-          subscription.values.some(value => value > 0)) ? <DestinationActivityPlot history={data.destinationHistory} />
-          : <p class="text-body-secondary">No domains observed in this time range.</p>}
-      </section>
+        <CategoryBarChart summaries={data.destinationSummaries} />
+      </section>}
       {data.destinationSummaries?.length > 0 && <section class="mb-4" aria-label="Subscription activity summaries">
-        <h2 class="h5">Activity summaries</h2>
-        <p class="small text-body-secondary">
-          Classified locally from observed domains in the retained period. This describes domain patterns, not exact usage or guaranteed intent.
-        </p>
-        <div class="d-grid gap-2">
-          {data.destinationSummaries.map(summary => <div class="border rounded p-3" key={summary.subscriptionId}>
-            <div class="fw-semibold text-break">{summary.subscriptionName}</div>
-            <p class="mb-1">{summary.sentence}</p>
-            {summary.categories?.length > 0 && <p class="small text-body-secondary mb-0">
-              {summary.categories.slice(0, 4).map((category, index) => <Fragment key={category.name}>
-                {index > 0 && ' | '}{category.name} <span class="font-monospace">{category.percentage}%</span>
-              </Fragment>)}
-              {' '}— {summary.domainCount} domains in {summary.retentionHours} hours
-            </p>}
-          </div>)}
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <h2 class="h5 mb-0">Activity summaries</h2>
+          <button type="button" class="btn btn-outline-secondary" aria-expanded={summariesOpen}
+            aria-controls="destination-summaries" onClick={() => setSummariesOpen(value => !value)}>
+            {summariesOpen ? 'Hide activity summaries' : 'Show activity summaries'}
+          </button>
+        </div>
+        <div id="destination-summaries" hidden={!summariesOpen}>
+          {summariesOpen && <>
+            <p class="small text-body-secondary">
+              Classified locally from observed domains in the retained period. This describes domain patterns, not exact usage or guaranteed intent.
+            </p>
+            <div class="d-grid gap-2">
+              {data.destinationSummaries.map(summary => <div class="border rounded p-3" key={summary.subscriptionId}>
+                <div class="fw-semibold text-break">{summary.subscriptionName}</div>
+                <p class="mb-1">{summary.sentence}</p>
+                {summary.categories?.length > 0 && <p class="small text-body-secondary mb-0">
+                  {summary.categories.slice(0, 4).map((category, index) => <Fragment key={category.name}>
+                    {index > 0 && ' | '}{category.name} <span class="font-monospace">{category.percentage}%</span>
+                  </Fragment>)}
+                  {' '}— {summary.domainCount} domains in {summary.retentionHours} hours
+                </p>}
+              </div>)}
+            </div>
+          </>}
         </div>
       </section>}
-      <Table headings={['Domain', 'Subscription', 'Last observed']}>
-        {data.destinations.map(destination => <tr key={`${destination.subscriptionId}:${destination.domain}`}>
-          <th scope="row"><code class="text-break">{destination.domain}</code></th>
-          <td class="text-break">{destination.subscriptionName}</td>
-          <td><time dateTime={destination.lastSeen}>{new Date(destination.lastSeen).toLocaleString()}</time></td>
-        </tr>)}
-        {!data.destinations.length && <tr><td colSpan={3}>
-          {search.query ? `No matching destinations in the last ${data.destinationRetentionHours} hours.`
-            : `No domains observed in the last ${data.destinationRetentionHours} hours.`}
-        </td></tr>}
-      </Table>
+      <section class="mb-3" aria-label="Observed domains">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <h2 class="h5 mb-0">Observed domains</h2>
+          <button type="button" class="btn btn-outline-secondary" aria-expanded={domainsOpen}
+            aria-controls="destination-domains" onClick={() => setDomainsOpen(value => !value)}>
+            {domainsOpen ? 'Hide domains' : 'Show domains'}
+          </button>
+        </div>
+        <div id="destination-domains" hidden={!domainsOpen}>
+          {domainsOpen && <>
+            <Table headings={['Domain', 'Subscription', 'Last observed']}>
+              {data.destinations.map(destination => <tr key={`${destination.subscriptionId}:${destination.domain}`}>
+                <th scope="row"><code class="text-break">{destination.domain}</code></th>
+                <td class="text-break">{destination.subscriptionName}</td>
+                <td><time dateTime={destination.lastSeen}>{new Date(destination.lastSeen).toLocaleString()}</time></td>
+              </tr>)}
+              {!data.destinations.length && <tr><td colSpan={3}>
+                {search.query ? `No matching destinations in the last ${data.destinationRetentionHours} hours.`
+                  : `No domains observed in the last ${data.destinationRetentionHours} hours.`}
+              </td></tr>}
+            </Table>
+          </>}
+        </div>
+      </section>
     </>}
-    <nav class="d-flex flex-wrap align-items-center gap-3 mt-3" aria-label="Destination pages">
+    {domainsOpen && <nav class="d-flex flex-wrap align-items-center gap-3 mt-3" aria-label="Destination pages">
       <button class="btn btn-outline-primary" type="button" disabled={loading || search.cursors.length === 1}
         onClick={() => navigate({ ...search, cursors: search.cursors.slice(0, -1) })}>Previous</button>
       <span aria-live="polite">Page {search.cursors.length}{data ? ` (${data.destinations.length} rows)` : ''}</span>
       <button class="btn btn-outline-primary" type="button" disabled={loading || !data?.nextCursor}
         onClick={() => navigate({ ...search, cursors: [...search.cursors, data.nextCursor] })}>Next</button>
-    </nav>
+    </nav>}
   </>;
 }
 

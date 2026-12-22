@@ -4,7 +4,6 @@ import lodash from 'lodash';
 import createError from 'http-errors';
 
 const HOUR_MS = 60 * 60 * 1000;
-const DESTINATION_RANGES = { '6h': 6, '24h': 24 };
 const READ_BATCH = 500;
 const WRITE_BATCH = 500;
 const PRUNE_INTERVAL_MS = 60 * 1000;
@@ -75,43 +74,6 @@ export async function createDestinations(database, clock = Date.now) {
 
   return {
     listMany,
-    async history(ids, range) {
-      if (!Array.isArray(ids) || !Object.hasOwn(DESTINATION_RANGES, range)) {
-        if (!Array.isArray(ids)) throw new TypeError('Subscription IDs must be an array');
-        throw createError(400, 'Invalid destination history range');
-      }
-      if (!ids.length) {
-        const end = clock();
-        const bucketCount = DESTINATION_RANGES[range];
-        const start = end - bucketCount * HOUR_MS;
-        return { start, end, bucketCount, subscriptions: [] };
-      }
-      const bucketCount = DESTINATION_RANGES[range];
-      const end = clock();
-      const start = end - bucketCount * HOUR_MS;
-      const rows = await Destination.findAll({
-        attributes: ['connectionId', 'lastSeen'],
-        where: {
-          connectionId: { [Op.in]: ids },
-          lastSeen: { [Op.gt]: start },
-        },
-        order: [['lastSeen', 'ASC']],
-        raw: true,
-      });
-      const totals = new Map(ids.map(id => [id, new Array(bucketCount).fill(0)]));
-      for (const row of rows) {
-        const values = totals.get(row.connectionId);
-        if (!values) continue;
-        const index = Math.min(bucketCount - 1, Math.max(0, Math.floor((Number(row.lastSeen) - start) / HOUR_MS)));
-        values[index]++;
-      }
-      return {
-        start,
-        end,
-        bucketCount,
-        subscriptions: [...totals].map(([id, values]) => ({ id, values })),
-      };
-    },
     getRetentionHours() {
       return retentionHours;
     },
