@@ -181,6 +181,7 @@ function SubscriptionList() {
             </dl>
             <ProtocolTransportMatrix
               activeProtocolTransports={connection.gateway.activeProtocolTransports}
+              subscriptionName={connection.name}
               title="Protocol / transport usage" />
             <TrafficHistoryPanel connection={connection} />
             <div class="mt-3">

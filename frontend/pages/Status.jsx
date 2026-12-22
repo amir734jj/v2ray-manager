@@ -50,9 +50,11 @@ function OnlineSubscriptions({ resource }) {
     connection => connection.name.toLowerCase(),
     'id',
   );
-  const activeProtocolTransports = lodash.uniqBy(
-    lodash.flatMap(online, connection => connection.gateway.activeProtocolTransports ?? []),
-    item => `${item.protocol}:${item.transport}`,
+  const activeProtocolTransports = lodash.flatMap(online, connection =>
+    (connection.gateway.activeProtocolTransports ?? []).map(item => ({
+      ...item,
+      subscriptionName: connection.name,
+    })),
   );
 
   return <section class="mb-4" aria-labelledby="online-subscriptions">

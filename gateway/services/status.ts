@@ -136,7 +136,7 @@ function resolveCountries(ipDetails) {
 }
 
 export function trackConnection(transport, protocol, connection, {
-  country, ip, userAgent, tunnelId, connectionId = randomUUID(), connectedAt = new Date().toISOString(), bufferedBytes = 0,
+  country, ip, userAgent, tunnelId, subscriptionName, connectionId = randomUUID(), connectedAt = new Date().toISOString(), bufferedBytes = 0,
 } = {}) {
   const counter = lodash.find(counters, item => item.transport === transport && item.protocol === protocol);
   const countryStats = countryRecord(country, ip);
@@ -151,7 +151,7 @@ export function trackConnection(transport, protocol, connection, {
     connectedAt,
   } : null;
   const clientTraffic = traffic.track(connection, bufferedBytes, Boolean(client), {
-    groupId: tunnelId, connectedAt, protocol, transport,
+    groupId: tunnelId, connectedAt, protocol, transport, subscriptionName,
   });
   if (client) clients.set(client, { traffic: clientTraffic, country: countryStats });
   for (const row of [counter, countryStats, countryStats.row]) {

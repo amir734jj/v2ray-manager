@@ -50,12 +50,13 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
     baseline.observedDownloadBytes = current.downloadBytes;
   }
 
-  function track(socket, bufferedBytes = 0, detailed = false, { groupId, connectedAt, protocol, transport } = {}) {
+  function track(socket, bufferedBytes = 0, detailed = false, { groupId, connectedAt, protocol, transport, subscriptionName } = {}) {
     const baseline = {
       upload: socket[uploadCounter] - (upstream ? 0 : bufferedBytes),
       download: socket[downloadCounter] - (upstream ? bufferedBytes : 0),
       protocol,
       transport,
+      subscriptionName,
     };
     if (groupId) {
       if (!groups.has(groupId)) {
@@ -168,8 +169,12 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
       lodash.uniqBy(
         [...(group?.sockets.values() ?? [])]
           .filter(baseline => baseline.protocol && baseline.transport)
-          .map(baseline => ({ protocol: baseline.protocol, transport: baseline.transport })),
-        item => `${item.protocol}:${item.transport}`,
+          .map(baseline => ({
+            protocol: baseline.protocol,
+            transport: baseline.transport,
+            subscriptionName: baseline.subscriptionName ?? null,
+          })),
+        item => `${item.protocol}:${item.transport}:${item.subscriptionName ?? ''}`,
       ),
       ['protocol', 'transport'],
     );
