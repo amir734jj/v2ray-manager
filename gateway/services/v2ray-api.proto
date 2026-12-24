@@ -52,10 +52,6 @@ message TransportConfig {
 message WebSocketConfig { string path = 2; }
 message GrpcConfig { string service_name = 2; }
 message HttpUpgradeConfig { string path = 1; }
-message HttpConfig {
-  repeated string host = 1;
-  string path = 2;
-}
 message VlessInboundConfig {
   repeated User clients = 1;
   string decryption = 2;

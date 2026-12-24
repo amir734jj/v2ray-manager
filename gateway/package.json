@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "bun server.ts",
+    "healthcheck": "bun healthcheck.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.0",
     "@v2ray-manager/generator": "1.0.0",

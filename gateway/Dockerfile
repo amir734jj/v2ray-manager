@@ -6,7 +6,7 @@ COPY gateway/package.json ./gateway/
 COPY generator/package.json ./generator/
 RUN npm ci --workspace frontend
 COPY frontend/ ./frontend/
-COPY gateway/services/config.js ./gateway/services/
+COPY gateway/services/config.ts ./gateway/services/
 RUN npm run build
 
 FROM node:lts-bookworm-slim AS gateway-dependencies
@@ -20,7 +20,7 @@ COPY gateway/package.json ./gateway/
 COPY generator/package.json ./generator/
 RUN npm ci --workspace gateway --omit=dev
 COPY gateway/ ./gateway/
-COPY generator/package.json generator/connections.js ./generator/
+COPY generator/package.json generator/connections.ts ./generator/
 
 FROM oven/bun:latest
 RUN mkdir -p /data/metrics && chown bun:bun /data/metrics
@@ -30,4 +30,4 @@ COPY --from=gateway-dependencies /app/gateway ./gateway
 COPY --from=gateway-dependencies /app/generator ./generator
 COPY --from=frontend-build /app/gateway/public ./gateway/public
 USER bun
-CMD ["bun", "gateway/server.js"]
+CMD ["bun", "gateway/server.ts"]

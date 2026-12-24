@@ -44,8 +44,9 @@ count together; an IP limit is not a device limit.
 
 Each subscription offers WebSocket profiles and, when `V2RAY_GRPC_HOST` is
 configured, gRPC profiles. Compose also enables HTTPUpgrade at
-`http-upgrade.hesamian.com` and HTTP/2 at `h2.hesamian.com` by default. HTTP/2
-needs a V2Fly-core, sing-box, or mihomo client. Current v2rayNG users should
+`http-upgrade.hesamian.com` and XHTTP (`stream-one`, `stream-up`, and `packet-up`)
+over HTTP/2 and HTTP/3 at
+`xhttp.hesamian.com` by default. Current v2rayNG users should
 import the subscription URL for Shadowsocks; other clients may require
 `v2ray-plugin` for WebSocket or native-profile/JSON support for gRPC.
 **Show downloads and QR codes** provides the subscription QR code and individual
@@ -54,7 +55,8 @@ the intended user.
 
 See [subscription management](./docs/operations.md#independent-subscriptions-and-live-controls),
 [gRPC setup](./docs/operations.md#grpc-alongside-websocket),
-[HTTPUpgrade and HTTP/2 setup](./docs/operations.md#httpupgrade-and-http2), and
+[HTTPUpgrade setup](./docs/operations.md#httpupgrade),
+[XHTTP setup](./docs/operations.md#xhttp-stream-one), and
 [DNS poisoning protection](./docs/operations.md#dns-poisoning-protection).
 
 ## Status and monitoring
@@ -82,7 +84,7 @@ npm ci
 npm run build
 # Set DATABASE_URL, V2RAY_HOST, V2RAY_API_ADDRESS, and
 # GATEWAY_SECURE_COOKIES=false for local HTTP.
-bun gateway/server.js
+bun gateway/server.ts
 ```
 
 For frontend development, run `npm run dev` in another terminal. Keep secure
