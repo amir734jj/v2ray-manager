@@ -11,7 +11,7 @@ function profileLabel(key) {
   return key.toUpperCase();
 }
 
-function Download({ label, value, qr, filename, config }) {
+function Download({ label, value, qr, filename, config = null, jsonUrl = '' }) {
   return <div class="border rounded p-3">
     <h4 class="h6">{label}</h4>
     <input class="form-control font-monospace mb-2" aria-label={`${label} link`} value={value} readOnly
@@ -23,6 +23,9 @@ function Download({ label, value, qr, filename, config }) {
       <a class="btn btn-sm btn-outline-primary" download={`${filename}-qr.png`} href={qr}>Download QR code</a>
       {config && <a class="btn btn-sm btn-outline-primary" download={`${filename}.tson`}
         href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(config, null, 2) + '\n')}`}>Download JSON</a>}
+      {jsonUrl && <a class="btn btn-sm btn-outline-primary" download="v2rayng-subscription.json" href={jsonUrl}>
+        Download JSON subscription
+      </a>}
     </div>
   </div>;
 }
@@ -32,8 +35,10 @@ export default function SubscriptionDownloads({ connection }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [subscriptionQr, setSubscriptionQr] = useState('');
+  const [v2rayNgSubscriptionQr, setV2rayNgSubscriptionQr] = useState('');
   const [profiles, setProfiles] = useState(null);
   const [combinedConfig, setCombinedConfig] = useState(null);
+  const v2rayNgSubscriptionUrl = `${connection.subscriptionUrl}/v2rayng`;
 
   async function load() {
     setOpen(true);
@@ -41,7 +46,9 @@ export default function SubscriptionDownloads({ connection }) {
     setError('');
     try {
       const qr = await QRCode.toDataURL(connection.subscriptionUrl, { width: 512, margin: 2 });
+      const v2rayNgQr = await QRCode.toDataURL(v2rayNgSubscriptionUrl, { width: 512, margin: 2 });
       setSubscriptionQr(qr);
+      setV2rayNgSubscriptionQr(v2rayNgQr);
       if (connection.enabled && connection.syncStatus === 'applied') {
         const { data } = await api.get(`/api/connections/${connection.id}/profiles`);
         const links = data.profiles;
@@ -75,6 +82,9 @@ export default function SubscriptionDownloads({ connection }) {
       <div class="d-grid gap-2 mt-2">
         {subscriptionQr && <Download label="Subscription" value={connection.subscriptionUrl}
           qr={subscriptionQr} filename="subscription" />}
+        {v2rayNgSubscriptionQr && <Download label="v2rayNG experimental JSON subscription"
+          value={v2rayNgSubscriptionUrl} qr={v2rayNgSubscriptionQr} filename="v2rayng-subscription"
+          jsonUrl={v2rayNgSubscriptionUrl} />}
         {connection.subscriptionUrl && <a class="btn btn-sm btn-outline-secondary"
           href={`${connection.subscriptionUrl}/status`} target="_blank" rel="noopener noreferrer">Check subscription IP limit</a>}
         {combinedConfig && <a class="btn btn-sm btn-outline-primary justify-self-start" download="client.tson"
@@ -86,8 +96,13 @@ export default function SubscriptionDownloads({ connection }) {
         ? <p class="small text-body-secondary mt-2">Connection links are available when the subscription is enabled and synchronized.</p>
         : profiles && <p class="small text-body-secondary mt-2">
           Shadowsocks WebSocket links require v2ray-plugin. Shadowsocks gRPC uses a native v2rayNG/v2rayN profile;
-          other clients can use its JSON download. v2rayNG users should import the subscription URL.
+          other clients can use its JSON download. v2rayNG users can continue to use the existing subscription.
         </p>}
+      {v2rayNgSubscriptionQr && <p class="small text-body-secondary mt-2">
+        The experimental v2rayNG JSON subscription imports full custom profiles with 60-second TCP keepalive
+        settings where applicable; HTTP/3 is unchanged. It may override DNS and routing behavior and does not
+        prevent Android background restrictions or guarantee call delivery.
+      </p>}
     </>}
   </div>;
 }

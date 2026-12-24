@@ -51,7 +51,10 @@ import the subscription URL for Shadowsocks; other clients may require
 `v2ray-plugin` for WebSocket or native-profile/JSON support for gRPC.
 **Show downloads and QR codes** provides the subscription QR code and individual
 links, QR codes, and JSON for each enabled transport. Share these only with
-the intended user.
+the intended user. It also offers an opt-in experimental v2rayNG JSON subscription
+with transport-scoped TCP keepalive settings; HTTP/3 remains unchanged. Test the
+custom profile's DNS/routing and Android VPN behavior before using it as a
+replacement for the regular subscription.
 
 See [subscription management](./docs/operations.md#independent-subscriptions-and-live-controls),
 [gRPC setup](./docs/operations.md#grpc-alongside-websocket),

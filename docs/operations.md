@@ -89,6 +89,39 @@ and the `/socket.io/` WebSocket transport are unchanged.
    `v2ray-plugin`; v2rayNG users should import the subscription URL instead.
    Individual links are available while the subscription is enabled and synchronized.
 
+### Experimental v2rayNG JSON keepalive subscription
+
+**Show downloads and QR codes** also exposes a distinct
+`/subscriptions/<token>/v2rayng` URL and QR code. Add this URL as a separate
+subscription in v2rayNG to opt in; the original URL continues returning the
+existing Base64 link list, with its current User-Agent-specific behavior.
+The JSON endpoint returns an array of full custom configs for each enabled
+protocol and configured transport (WebSocket, gRPC, HTTPUpgrade, and each
+XHTTP HTTP-version/mode combination). It omits the standalone combined client
+config. Both URLs use the same bearer token, authorization checks, pause/resume
+behavior, and replacement/revocation semantics. Responses are not cacheable.
+
+The experimental configs set `streamSettings.sockopt.tcpKeepAliveIdle` and
+`tcpKeepAliveInterval` to 60 seconds on TCP-based profiles: WebSocket,
+HTTPUpgrade, gRPC, and XHTTP over HTTP/2. These are TCP probes, not
+WebSocket/HTTP/2 application pings. The interval is a retry interval after an
+unanswered probe; it does not guarantee a periodic application heartbeat or
+activity on nested WhatsApp connections. XHTTP over HTTP/3 uses QUIC/UDP, so
+the JSON deliberately omits TCP socket options there and does not tune
+version-specific QUIC keepalive. The pilot is intended for a compatible,
+current Xray-based v2rayNG core; other/older core versions may reject or ignore
+settings. No device-level compatibility or delivery result is implied.
+
+These are full custom profiles, not v2rayNG's normal app-generated profiles.
+The JSON includes its own DNS and routing configuration, which may differ from
+the app's settings. The custom-config runtime can add a TUN inbound in VPN mode,
+but verify actual imports, VPN/per-app routing, DNS, and connectivity on the
+target v2rayNG/core versions before use. TCP probes can add network activity
+and battery use; they do not prevent Android from suspending apps, fix push
+notification settings, or guarantee WhatsApp call delivery. Keep the standard
+subscription as the rollback path. Compare Wi-Fi and mobile data, screen-off
+intervals, and network transitions on a real device before broader rollout.
+
 Set gateway port overrides in the Compose environment or the project's `.env`.
 Compose passes the selected ports to the gateway and uses them for its exposed
 ports and the gRPC Traefik service. Health checks use the same ports as the

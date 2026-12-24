@@ -11,6 +11,22 @@ be verified. This is a test value, not a guarantee of delivery. Android
 background restrictions, WhatsApp or push notification settings, network
 changes, application-level timeouts, and intermediaries may also be involved.
 
+## Implementation status
+
+The opt-in JSON subscription is implemented at
+`/subscriptions/:token/v2rayng`; the existing link endpoint and its
+User-Agent-specific response are unchanged. It reuses the subscription token
+authorization path and emits one full custom config per generated protocol and
+enabled transport profile, with readable remarks and no combined duplicate.
+TCP keepalive fields are added only to the experimental JSON output: both
+60-second values on TCP transports, and no TCP socket options on XHTTP/HTTP/3.
+The UI exposes its URL, QR code, and JSON download as experimental.
+
+This is code/schema validation, not a compatibility or effectiveness claim.
+The pilot has not been validated on a deployed client-core matrix or a real
+Android device. Device import/runtime, VPN routing, DNS, battery, and idle-call
+tests remain required before recommending or enabling it broadly.
+
 ## Current behavior
 
 - `gateway/proxy/subscriptions.ts` serves `/subscriptions/:token`, selecting a

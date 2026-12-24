@@ -8,6 +8,7 @@ export const httpUpgradeProtocolPorts = { vless: 53225, vmess: 53226, trojan: 53
 export const xhttpProtocolPorts = { vless: 53234, vmess: 53235, trojan: 53236 };
 const dnsAddresses = ['1.1.1.1', '8.8.8.8'];
 const clientDnsTag = 'proxy-dns';
+const pilotTcpKeepAlive = { tcpKeepAliveIdle: 60, tcpKeepAliveInterval: 60 };
 
 function configureHostnameRecovery(inbound) {
   inbound.sniffing = {
@@ -287,6 +288,46 @@ export function createXhttpProfiles(connection, host) {
     }
     return [key, { link, config: streamingClientConfig(options) }];
   }))));
+}
+
+function v2rayNgProfileRemarks(key) {
+  const protocol = protocols.find(name => key === name || key.startsWith(`${name}-`));
+  if (!protocol) throw new Error(`Unsupported v2rayNG profile: ${key}`);
+  const prefix = `${protocol}-`;
+  const transport = key === protocol ? 'ws' : key.slice(prefix.length);
+  const name = protocol.toUpperCase();
+  if (transport === 'ws') return `${name} / WebSocket`;
+  if (transport === 'grpc') return `${name} / gRPC (HTTP/2)`;
+  if (transport === 'httpupgrade') return `${name} / HTTPUpgrade`;
+  if (transport.startsWith('xhttp-')) {
+    const [, alpn, ...modeParts] = transport.split('-');
+    if (!['h2', 'h3'].includes(alpn)) throw new Error(`Unsupported v2rayNG XHTTP profile: ${key}`);
+    const mode = modeParts.length ? modeParts.join('-') : 'stream-one';
+    if (!['stream-one', 'stream-up', 'packet-up'].includes(mode)) {
+      throw new Error(`Unsupported v2rayNG XHTTP mode: ${key}`);
+    }
+    return `${name} / XHTTP (HTTP/${alpn === 'h2' ? '2' : '3'}, ${mode})`;
+  }
+  throw new Error(`Unsupported v2rayNG transport profile: ${key}`);
+}
+
+export function createV2rayNgSubscriptionProfiles(configs) {
+  return Object.entries(configs).filter(([key]) => key !== 'client').map(([key, sourceConfig]) => {
+    const config = JSON.parse(JSON.stringify(sourceConfig));
+    const outbound = config.outbounds?.find(item => item.tag === 'proxy');
+    if (!outbound?.streamSettings) throw new Error(`Missing proxy outbound for v2rayNG profile: ${key}`);
+
+    config.remarks = v2rayNgProfileRemarks(key);
+    const usesHttp3 = outbound.streamSettings.network === 'xhttp'
+      && outbound.streamSettings.tlsSettings?.alpn?.includes('h3');
+    if (!usesHttp3) {
+      outbound.streamSettings.sockopt = {
+        ...outbound.streamSettings.sockopt,
+        ...pilotTcpKeepAlive,
+      };
+    }
+    return config;
+  });
 }
 
 function streamingClientOptions(connection, protocol, host, tag, alpn, transportSettings) {

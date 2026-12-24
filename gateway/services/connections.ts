@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
+import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createV2rayNgSubscriptionProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
 import { publicConnection } from '../database/postgres/tunnel-connections.ts';
 import { parseTunnelPath } from '../proxy/paths.ts';
 import { isIpLimitReached } from '../proxy/sockets.ts';
@@ -83,6 +83,17 @@ function subscriptionProfiles(connection, host, client = '', grpcHost, transport
   }
   for (const { key, link } of extraTransportProfiles(connection, transportHosts)) profiles.push({ key, link });
   return profiles;
+}
+
+function subscriptionClientConfigs(connection, host, grpcHost, transportHosts) {
+  const configs = createClientConfigs(subscriptionConfig(connection), host);
+  if (grpcHost) {
+    for (const [protocol, profile] of Object.entries(createGrpcProfiles(connection, grpcHost))) {
+      configs[`${protocol}-grpc`] = profile.config;
+    }
+  }
+  for (const { key, config } of extraTransportProfiles(connection, transportHosts)) configs[key] = config;
+  return configs;
 }
 
 export function subscriptionContent(connection, host, client = '', grpcHost, transportHosts) {
@@ -231,6 +242,10 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     if (!row) throw createError(404, 'Subscription not found');
     ensureAvailable(row);
     return row;
+  }
+
+  function authorizedSubscription(token, createResponse) {
+    return guarded(async () => createResponse(await findSubscription(token)));
   }
 
   async function apply(row) {
@@ -728,23 +743,18 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       return guarded(async () => {
         const row = await find(id);
         ensureAvailable(row);
-        const serverConfig = subscriptionConfig(row);
-        const configs = createClientConfigs(serverConfig, host);
-        if (grpcHost) {
-          for (const [protocol, profile] of Object.entries(createGrpcProfiles(row, grpcHost))) {
-            configs[`${protocol}-grpc`] = profile.config;
-          }
-        }
-        for (const { key, config } of extraTransportProfiles(row, transportHosts)) configs[key] = config;
+        const configs = subscriptionClientConfigs(row, host, grpcHost, transportHosts);
         const profiles = subscriptionProfiles(row, host, '', grpcHost, transportHosts);
         return { links: lodash.map(profiles, 'link'), configs, profiles };
       });
     },
     async subscription(token, client = '') {
-      return guarded(async () => {
-        const row = await findSubscription(token);
-        return subscriptionContent(row, host, client, grpcHost, transportHosts);
-      });
+      return authorizedSubscription(token, row => subscriptionContent(row, host, client, grpcHost, transportHosts));
+    },
+    async subscriptionJson(token) {
+      return authorizedSubscription(token, row => createV2rayNgSubscriptionProfiles(
+        subscriptionClientConfigs(row, host, grpcHost, transportHosts),
+      ));
     },
     async subscriptionAccess(token, ip) {
       return guarded(async () => {
