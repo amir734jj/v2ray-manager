@@ -256,7 +256,7 @@ function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; 
         <h3 class="h6 mb-1">Compare across subscriptions</h3>
         <p class="small text-body-secondary mb-3">
           Each column is that subscription&apos;s own share of domains in a category, so reading a row across shows who
-          leans on it. The last column combines all subscriptions. Pick which subscriptions to compare below.
+          leans on it. Pick which subscriptions to compare below.
         </p>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3" role="group" aria-label="Subscriptions to compare">
           <span class="small text-body-secondary">Compare:</span>
@@ -291,9 +291,6 @@ function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; 
                     {summary.subscriptionName}
                   </th>
                 ))}
-                <th scope="col" class="text-end text-nowrap">
-                  All
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -318,14 +315,11 @@ function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; 
                         </td>
                       );
                     })}
-                    <td class="text-end">
-                      <MatrixPercentage category={category} />
-                    </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={2} class="text-center text-body-secondary py-3">
+                  <td colSpan={1} class="text-center text-body-secondary py-3">
                     No subscriptions selected. Pick one or more above to compare them.
                   </td>
                 </tr>
