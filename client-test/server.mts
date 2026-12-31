@@ -1,14 +1,14 @@
 import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { runSubscriptionTest } from './test-subscription.mjs';
+import { isProfile, isRecord, runSubscriptionTest } from './test-subscription.mts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
-export function createTestServer(run = runSubscriptionTest) {
+export function createTestServer(run: typeof runSubscriptionTest = runSubscriptionTest) {
   let running = false;
   return createServer(async (request, response) => {
-    function send(status, body) {
+    function send(status: number, body: { error: string } | Awaited<ReturnType<typeof runSubscriptionTest>>) {
       response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       response.end(JSON.stringify(body));
     }
@@ -27,9 +27,9 @@ export function createTestServer(run = runSubscriptionTest) {
     }
     running = true;
     try {
-      const chunks = [];
+      const chunks: Buffer[] = [];
       let size = 0;
-      for await (const chunk of request) {
+      for await (const chunk of request as AsyncIterable<Buffer>) {
         size += chunk.length;
         if (size > MAX_BODY_BYTES) {
           send(413, { error: 'Request is too large' });
@@ -37,7 +37,7 @@ export function createTestServer(run = runSubscriptionTest) {
         }
         chunks.push(chunk);
       }
-      let input;
+      let input: unknown;
       try {
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch {
@@ -45,19 +45,22 @@ export function createTestServer(run = runSubscriptionTest) {
         return;
       }
       if (
-        !input ||
-        typeof input.configs !== 'object' ||
-        input.configs === null ||
-        Array.isArray(input.configs) ||
+        !isRecord(input) ||
+        !isRecord(input.configs) ||
         !Array.isArray(input.profiles) ||
         !input.profiles.length ||
         input.profiles.length > 100 ||
-        input.profiles.some((profile) => !profile || typeof profile.key !== 'string' || !/^[a-z0-9-]+$/.test(profile.key))
+        !input.profiles.every(
+          (profile: unknown): profile is { key: string } => isProfile(profile) && /^[a-z0-9-]+$/.test(profile.key),
+        )
       ) {
         send(400, { error: 'Invalid subscription profiles' });
         return;
       }
-      const report = await run(input, { target: process.env.TEST_TARGET || undefined });
+      const report = await run(
+        { configs: input.configs, profiles: input.profiles },
+        { target: process.env.TEST_TARGET || undefined },
+      );
       send(200, report);
     } catch (error) {
       send(500, { error: error instanceof Error ? error.message : 'Subscription test failed' });

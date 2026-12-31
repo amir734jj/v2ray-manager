@@ -8,9 +8,8 @@ RUN apk add --no-cache curl ca-certificates
 COPY --from=xray /usr/bin/xray /usr/local/bin/xray
 
 WORKDIR /app
-COPY client-test/test-subscription.mjs ./
-COPY client-test/server.mjs ./
+COPY client-test/test-subscription.mts client-test/server.mts ./
 RUN mkdir -p /run/subscription-tester \
     && chown node:node /app /run/subscription-tester
 USER node
-ENTRYPOINT ["node", "/app/test-subscription.mjs"]
+ENTRYPOINT ["node", "/app/test-subscription.mts"]

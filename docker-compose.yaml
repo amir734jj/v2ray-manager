@@ -100,7 +100,7 @@ services:
       context: .
       dockerfile: client-test/Dockerfile
     restart: always
-    entrypoint: ["node", "/app/server.mjs"]
+    entrypoint: ["node", "/app/server.mts"]
     environment:
       - SUBSCRIPTION_TEST_SOCKET=/run/subscription-tester/test.sock
       - TEST_TARGET=${TEST_TARGET:-https://www.gstatic.com/generate_204}

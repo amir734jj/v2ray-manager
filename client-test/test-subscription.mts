@@ -3,23 +3,40 @@
 // client (the core v2rayNG uses). Each combination gets its own client config and
 // SOCKS inbound, and is checked by fetching a test URL through it.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { SubscriptionTestReport } from '../gateway/shared/subscription-test.ts';
 
 const PROXY_PROTOCOLS = new Set(['vless', 'vmess', 'trojan', 'shadowsocks']);
 const DEFAULT_TARGET = 'https://www.gstatic.com/generate_204';
 
+type Credentials = { username?: string; password?: string; cookie?: string };
+type Subscription = { id: string; name: string; enabled: boolean; syncStatus?: string | null };
+type Profile = { key: string };
+type TestInput = { configs: Record<string, unknown>; profiles: (Profile | string)[] };
+type TestOptions = { target: string; timeout: number; concurrency: number; xray: string; basePort?: number };
+type TestResult = Omit<SubscriptionTestReport['results'][number], 'label'>;
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isProfile(value: unknown): value is Profile {
+  return isRecord(value) && typeof value.key === 'string';
+}
+
 const USAGE = `Tests every connection combination of a subscription through Xray-core.
 
-Usage: test-subscription.mjs [options]
+Usage: test-subscription.mts [options]
 
 Options:
   -s, --subscription <name|id>  Subscription to test (prompts when omitted on a TTY)
@@ -72,24 +89,24 @@ function parseOptions() {
   };
 }
 
-function positiveNumber(name, value) {
+function positiveNumber(name: string, value: string) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`--${name} must be a positive number`);
   return parsed;
 }
 
-async function describeError(response) {
+async function describeError(response: Response) {
   const text = await response.text();
   try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed.error === 'string') return parsed.error;
+    const parsed: unknown = JSON.parse(text);
+    if (isRecord(parsed) && typeof parsed.error === 'string') return parsed.error;
   } catch {
     // Not JSON; fall through to the raw body.
   }
   return text.trim() || response.statusText;
 }
 
-async function authenticate(gateway, { username, password, cookie }) {
+async function authenticate(gateway: string, { username, password, cookie }: Credentials) {
   if (cookie) {
     if (cookie.includes('=')) return cookie;
     const name = gateway.startsWith('https:') ? '__Host-gateway_session' : 'gateway_session';
@@ -109,25 +126,40 @@ async function authenticate(gateway, { username, password, cookie }) {
   return cookies.join('; ');
 }
 
-async function apiJson(gateway, path, cookie) {
+async function apiJson(gateway: string, path: string, cookie: string): Promise<unknown> {
   const response = await fetch(`${gateway}${path}`, { headers: { cookie } });
   if (!response.ok) throw new Error(`${path} failed (HTTP ${response.status}): ${await describeError(response)}`);
   return response.json();
 }
 
-function describeConnection(connection) {
+function describeConnection(connection: Subscription) {
   const flags = [];
   if (!connection.enabled) flags.push('disabled');
   if (connection.syncStatus && connection.syncStatus !== 'applied') flags.push(connection.syncStatus);
   return `${connection.name} (${connection.id})${flags.length ? ` [${flags.join(', ')}]` : ''}`;
 }
 
-async function listSubscriptions(gateway, cookie) {
-  const snapshot = await apiJson(gateway, '/api/connections', cookie);
-  return snapshot.connections ?? [];
+function isSubscription(value: unknown): value is Subscription {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.enabled === 'boolean' &&
+    (value.syncStatus == null || typeof value.syncStatus === 'string')
+  );
 }
 
-async function selectSubscription(connections, query, interactive) {
+async function listSubscriptions(gateway: string, cookie: string) {
+  const snapshot = await apiJson(gateway, '/api/connections', cookie);
+  if (!isRecord(snapshot)) throw new Error('The gateway returned an invalid subscription list');
+  const connections = snapshot.connections ?? [];
+  if (!Array.isArray(connections) || !connections.every(isSubscription)) {
+    throw new Error('The gateway returned an invalid subscription list');
+  }
+  return connections;
+}
+
+async function selectSubscription(connections: Subscription[], query: string | undefined, interactive: boolean) {
   if (!connections.length) throw new Error('The gateway has no subscriptions');
   if (!query) {
     const listing = connections.map((connection) => `  ${describeConnection(connection)}`).join('\n');
@@ -154,11 +186,11 @@ async function selectSubscription(connections, query, interactive) {
   throw new Error(`Subscription "${query}" not found. Available:\n${listing}`);
 }
 
-function combinationKeys(profiles) {
+function combinationKeys(profiles: TestInput['profiles']) {
   return profiles.map((profile) => (typeof profile === 'string' ? profile : profile.key)).filter(Boolean);
 }
 
-function describeKey(key) {
+function describeKey(key: string) {
   const [protocol, ...rest] = key.split('-');
   if (!rest.length) return `${protocol} / ws`;
   if (rest[0] === 'xhttp') {
@@ -168,9 +200,13 @@ function describeKey(key) {
   return `${protocol} / ${rest.join('-')}`;
 }
 
-function prepareClientConfig(config, socksPort) {
+function prepareClientConfig(config: unknown, socksPort: number) {
+  if (!isRecord(config)) throw new Error('client config must be an object');
   const prepared = structuredClone(config);
-  const outbound = (prepared.outbounds ?? []).find((item) => PROXY_PROTOCOLS.has(item.protocol));
+  const outbounds: unknown[] = Array.isArray(prepared.outbounds) ? prepared.outbounds : [];
+  const outbound = outbounds.find(
+    (item) => isRecord(item) && typeof item.protocol === 'string' && PROXY_PROTOCOLS.has(item.protocol),
+  );
   if (!outbound) throw new Error('client config has no proxy outbound');
   // As the first outbound the proxy becomes the default route; dns/routing are dropped so the
   // test does not depend on geoip.dat or DoH resolvers.
@@ -178,20 +214,22 @@ function prepareClientConfig(config, socksPort) {
   delete prepared.routing;
   prepared.log = { loglevel: 'warning' };
   prepared.outbounds = [outbound, { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' }];
-  const inbound = prepared.inbounds?.[0] ?? {};
+  const firstInbound: unknown = Array.isArray(prepared.inbounds) ? prepared.inbounds[0] : undefined;
+  const inbound = isRecord(firstInbound) ? firstInbound : {};
+  const settings = isRecord(inbound.settings) ? inbound.settings : {};
   prepared.inbounds = [
     {
       ...inbound,
       listen: '127.0.0.1',
       port: socksPort,
       protocol: 'socks',
-      settings: { ...inbound.settings, udp: true },
+      settings: { ...settings, udp: true },
     },
   ];
   return prepared;
 }
 
-function canConnect(port) {
+function canConnect(port: number) {
   return new Promise((resolve) => {
     const socket = connect({ port, host: '127.0.0.1' });
     socket.once('connect', () => {
@@ -202,7 +240,9 @@ function canConnect(port) {
   });
 }
 
-async function waitForPort(port, child, logs) {
+type TesterProcess = ChildProcessByStdio<null, Readable, Readable> & { spawnError?: Error };
+
+async function waitForPort(port: number, child: TesterProcess, logs: () => string) {
   const deadline = Date.now() + 15000;
   for (;;) {
     if (child.spawnError) throw child.spawnError;
@@ -217,17 +257,18 @@ async function waitForPort(port, child, logs) {
 
 async function availablePort() {
   const server = createServer();
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  return port;
+  const address = server.address();
+  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  if (!address || typeof address === 'string') throw new Error('Could not allocate a local TCP port');
+  return address.port;
 }
 
-function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
-  return new Promise((resolve, reject) => {
+function requestThroughProxy(port: number, target: string, timeoutSeconds: number, bodyFile: string) {
+  return new Promise<{ status: number; ms: number }>((resolve, reject) => {
     const curl = spawn(
       'curl',
       [
@@ -268,7 +309,7 @@ function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
   });
 }
 
-async function stopProcess(child) {
+async function stopProcess(child: TesterProcess) {
   if (child.exitCode !== null || child.signalCode !== null || child.spawnError) return;
   const exited = once(child, 'exit').then(() => true);
   child.kill();
@@ -280,7 +321,19 @@ async function stopProcess(child) {
   }
 }
 
-async function testCombination({ key, config, port, options, workDir }) {
+async function testCombination({
+  key,
+  config,
+  port,
+  options,
+  workDir,
+}: {
+  key: string;
+  config: unknown;
+  port: number;
+  options: TestOptions;
+  workDir: string;
+}): Promise<TestResult> {
   if (!config) return { key, ok: false, status: null, ms: null, error: 'gateway returned no client config' };
   if (await canConnect(port)) {
     return { key, ok: false, status: null, ms: null, error: `local SOCKS port ${port} is already in use` };
@@ -290,9 +343,9 @@ async function testCombination({ key, config, port, options, workDir }) {
   try {
     await writeFile(configFile, JSON.stringify(prepareClientConfig(config, port)));
   } catch (error) {
-    return { key, ok: false, status: null, ms: null, error: error.message };
+    return { key, ok: false, status: null, ms: null, error: errorMessage(error) };
   }
-  const child = spawn(options.xray, ['run', '-config', configFile], {
+  const child: TesterProcess = spawn(options.xray, ['run', '-config', configFile], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -300,7 +353,7 @@ async function testCombination({ key, config, port, options, workDir }) {
     child.spawnError = error;
   });
   let logs = '';
-  const capture = (chunk) => {
+  const capture = (chunk: Buffer) => {
     logs = `${logs}${chunk}`.slice(-4000);
   };
   child.stdout.on('data', capture);
@@ -311,14 +364,18 @@ async function testCombination({ key, config, port, options, workDir }) {
     const ok = status >= 200 && status < 400;
     return { key, ok, status, ms, error: ok ? null : `HTTP ${status}` };
   } catch (error) {
-    return { key, ok: false, status: null, ms: null, error: error.message.trim() };
+    return { key, ok: false, status: null, ms: null, error: errorMessage(error).trim() };
   } finally {
     await stopProcess(child);
   }
 }
 
-async function runPool(items, limit, worker) {
-  const results = new Array(items.length);
+async function runPool<Item, Result>(
+  items: readonly Item[],
+  limit: number,
+  worker: (item: Item, index: number) => Promise<Result>,
+): Promise<Result[]> {
+  const results = new Array<Result>(items.length);
   let next = 0;
   async function run() {
     for (;;) {
@@ -333,7 +390,11 @@ async function runPool(items, limit, worker) {
   return results;
 }
 
-function xrayVersion(xray) {
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function xrayVersion(xray: string) {
   const result = spawnSync(xray, ['version'], { encoding: 'utf8', windowsHide: true });
   if (result.error) {
     throw new Error(
@@ -345,8 +406,11 @@ function xrayVersion(xray) {
   return (result.stdout || result.stderr).split(/\r?\n/)[0].trim();
 }
 
-export async function runSubscriptionTest({ configs, profiles }, overrides = {}) {
-  const options = {
+export async function runSubscriptionTest(
+  { configs, profiles }: TestInput,
+  overrides: Partial<TestOptions> = {},
+): Promise<SubscriptionTestReport> {
+  const options: TestOptions = {
     ...overrides,
     target: overrides.target ?? DEFAULT_TARGET,
     timeout: overrides.timeout ?? 15,
@@ -388,7 +452,7 @@ export async function runSubscriptionTest({ configs, profiles }, overrides = {})
   }
 }
 
-function printResults(results) {
+function printResults(results: SubscriptionTestReport['results']) {
   const labels = results.map((result) => describeKey(result.key));
   const width = Math.max(...labels.map((label) => label.length), 4);
   results.forEach((result, index) => {
@@ -414,11 +478,20 @@ async function main() {
     return 0;
   }
   const subscription = await selectSubscription(connections, options.subscription, Boolean(process.stdin.isTTY));
-  const { configs = {}, profiles = [] } = await apiJson(
+  const input = await apiJson(
     gateway,
     `/api/connections/${encodeURIComponent(subscription.id)}/profiles`,
     cookie,
   );
+  if (!isRecord(input)) throw new Error('The gateway returned invalid subscription profiles');
+  const { configs = {}, profiles = [] } = input;
+  if (
+    !isRecord(configs) ||
+    !Array.isArray(profiles) ||
+    !profiles.every((profile: unknown): profile is Profile | string => typeof profile === 'string' || isProfile(profile))
+  ) {
+    throw new Error('The gateway returned invalid subscription profiles');
+  }
   console.log(`Gateway:      ${gateway}`);
   console.log(`Subscription: ${subscription.name} (${subscription.id})`);
   console.log(`Target:       ${options.target}`);
@@ -442,8 +515,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     (code) => {
       process.exitCode = code;
     },
-    (error) => {
-      console.error(`Error: ${error.message}`);
+    (error: unknown) => {
+      console.error(`Error: ${errorMessage(error)}`);
       process.exitCode = 2;
     },
   );

@@ -37,7 +37,9 @@ port. Only one test runs at a time.
 The test uses `https://www.gstatic.com/generate_204` by default; set
 `TEST_TARGET` on the `subscription-tester` service to change it. Results are
 kept in memory until the gateway restarts. Tests generate real tunnel traffic
-and may be affected by subscription IP limits.
+and may be affected by subscription IP limits. The tester waits for its own
+Xray clients to exit before reporting completion. Existing user sessions are
+not disconnected.
 
 Don't publish V2Ray's internal ports, and keep the `gateway-metrics` volume
 between deploys.
@@ -55,7 +57,8 @@ bun --smol gateway/server.ts
 ```
 
 Run `npm run dev` in another terminal for the frontend dev server.
-For local development outside Compose, start `node client-test/server.mjs`
-alongside the gateway to enable UI testing over `127.0.0.1:53240`. The tester
-requires `curl` and Xray-core 26.11.9 on its PATH (or set `XRAY_BINARY` to the
-Xray executable).
+For local development outside Compose, use Node.js 22.18+ and start
+`node client-test/server.mts` alongside the gateway to enable UI testing over
+`127.0.0.1:53240`. The tester requires `curl` and Xray-core 26.11.9 on its PATH
+(or set `XRAY_BINARY` to the Xray executable). Run `npm run typecheck:client-test`
+to check the tester types.

@@ -1,0 +1,10 @@
+{
+  "extends": "../gateway/tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "erasableSyntaxOnly": true
+  },
+  "include": ["./*.mts"],
+  "exclude": ["./node_modules"]
+}
