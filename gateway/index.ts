@@ -5,4 +5,6 @@ export * from './database';
 export * from './proxy';
 export * from './schema';
 export * from './services';
+export * from './shared';
+export * from './types';
 export * from './v2ray-api';

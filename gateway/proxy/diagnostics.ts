@@ -232,14 +232,14 @@ export function createTunnelDiagnostics({
         captureUpstreamEndpoint(upstream);
         handshakeStatus = statusCode;
         handshakeMs = Math.max(0, now() - startedAt);
-        logger.info(
+        logger.debug(
           {
             ...client,
             observedAt: DateTime.now().toUTC().toISO()!,
             statusCode,
             handshakeMs,
           },
-          'Tunnel upstream handshake',
+          'Tunnel handshake completed',
         );
       }
 
@@ -270,7 +270,7 @@ export function createTunnelDiagnostics({
           logger.warn(fields, 'Tunnel socket closed');
           record(DIAGNOSTICS_EVENT_TYPE.CLOSED, fields, DIAGNOSTICS_SEVERITY.WARNING);
         } else {
-          logger.info(fields, 'Tunnel socket closed');
+          logger.debug(fields, 'Tunnel socket closed');
           record(DIAGNOSTICS_EVENT_TYPE.CLOSED, fields, DIAGNOSTICS_SEVERITY.INFO);
         }
       });
