@@ -6,6 +6,7 @@ import prettyBytes from 'pretty-bytes';
 import { IP_DETAILS_STATUS, UNKNOWN } from '@v2ray-manager/gateway/shared';
 import { api, errorMessage, formatDateTime, useResource } from '..';
 import {
+  GlobeMap,
   ProtocolTransportMatrix,
   ResourceCharts,
   SubscriptionTrafficHistory,
@@ -13,6 +14,19 @@ import {
   TrafficRate as Rate,
   TunnelDiagnostics,
 } from '../components';
+
+function StatCard({ label, children, className = 'col-12 col-sm-4' }) {
+  return (
+    <div class={className}>
+      <div class="card h-100 shadow-sm">
+        <div class="card-body">
+          <p class="small text-uppercase text-body-secondary fw-semibold mb-2">{label}</p>
+          <div class="fs-2 fw-semibold lh-sm">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function Counters({ rows, countries = false }) {
   const visibleRows = lodash.orderBy(
@@ -43,7 +57,9 @@ function Counters({ rows, countries = false }) {
       ))}
       {!visibleRows.length && (
         <tr>
-          <td colSpan={5}>No connections yet.</td>
+          <td colSpan={5} class="text-center text-body-secondary py-4">
+            No connections yet.
+          </td>
         </tr>
       )}
     </Table>
@@ -94,12 +110,14 @@ function OnlineSubscriptions({ resource }) {
   );
 
   return (
-    <section class="mb-4" aria-labelledby="online-subscriptions">
+    <section class="mb-5" aria-labelledby="online-subscriptions">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <h2 class="h4" id="online-subscriptions">
+        <h2 class="h4 mt-4" id="online-subscriptions">
           Online subscriptions
         </h2>
-        <Link href="/subscriptions">Manage subscriptions</Link>
+        <Link href="/subscriptions" class="btn btn-sm btn-outline-secondary">
+          Manage subscriptions
+        </Link>
       </div>
       <p class="text-body-secondary">
         Online means at least one gateway tunnel is open, not proof that browsing works. Connections update live;
@@ -147,7 +165,7 @@ function OnlineSubscriptions({ resource }) {
               </article>
             ))}
             {!online.length && (
-              <p class="border rounded p-3 mb-0">
+              <p class="border rounded p-4 mb-0 text-center text-body-secondary">
                 {error
                   ? 'No online subscriptions in the last received snapshot.'
                   : 'No subscriptions currently online.'}
@@ -203,7 +221,7 @@ function OnlineSubscriptions({ resource }) {
               ))}
               {!online.length && (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={7} class="text-center text-body-secondary py-4">
                     {error
                       ? 'No online subscriptions in the last received snapshot.'
                       : 'No subscriptions currently online.'}
@@ -228,8 +246,8 @@ function SubscriptionUsage({ resource }) {
   const connections = resource.data?.connections ?? [];
   const connection = lodash.find(connections, (item) => item.id === selected);
   return (
-    <section class="mb-4" aria-labelledby="subscription-usage">
-      <h2 class="h4" id="subscription-usage">
+    <section class="mb-5" aria-labelledby="subscription-usage">
+      <h2 class="h4 mt-4" id="subscription-usage">
         Subscription usage
       </h2>
       {resource.error && (
@@ -366,8 +384,24 @@ function StatusContent({ user, subscriptionResource = null }) {
 
   return (
     <>
-      <h1>Gateway status</h1>
-      <p class="text-body-secondary">Live connection counters - throughput and CPU usage are sampled every 5 seconds</p>
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div>
+          <h1 class="h2 mb-1">Gateway status</h1>
+          <p class="text-body-secondary mb-0">
+            Live connection counters. Throughput and CPU usage are sampled every 5 seconds.
+          </p>
+        </div>
+        {status && (
+          <div class="text-end">
+            <span class="badge text-bg-success rounded-pill">Live</span>
+            {lastUpdatedAt && (
+              <div class="small text-body-secondary mt-1">
+                Updated <time dateTime={lastUpdatedAt}>{formatDateTime(lastUpdatedAt)}</time>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       {error && (
         <div class="alert alert-danger" role="alert">
           {error}
@@ -378,10 +412,15 @@ function StatusContent({ user, subscriptionResource = null }) {
           {refreshError}
         </div>
       )}
-      {loading && <p role="status">Loading status...</p>}
+      {loading && (
+        <p class="d-flex align-items-center gap-2 text-body-secondary" role="status">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+          Loading status...
+        </p>
+      )}
       {status && (
         <>
-          <section class="row g-3 my-4" aria-label="Connection totals">
+          <section class="row g-3 mb-4" aria-label="Connection totals">
             {lodash.map(
               [
                 ['Open client sockets', status.totals.active],
@@ -389,17 +428,15 @@ function StatusContent({ user, subscriptionResource = null }) {
                 ['Proxy failures', status.totals.errors],
               ],
               ([label, value]) => (
-                <div class="col-12 col-sm-4" key={label}>
-                  <div class="card h-100">
-                    <div class="card-body">
-                      <p class="text-body-secondary">{label}</p>
-                      <strong class="fs-2 font-monospace">{value}</strong>
-                    </div>
-                  </div>
-                </div>
+                <StatCard key={label} label={label}>
+                  <span class="font-monospace">{value}</span>
+                </StatCard>
               ),
             )}
           </section>
+          <div class="d-none d-lg-block mb-5">
+            <GlobeMap clientGroups={status.clientGroups} />
+          </div>
           {user.admin && (
             <>
               <button
@@ -425,7 +462,7 @@ function StatusContent({ user, subscriptionResource = null }) {
               <SubscriptionUsage resource={subscriptionResource} />
             </>
           )}
-          <h2 class="h4">Gateway process resources</h2>
+          <h2 class="h4 mt-5">Gateway process resources</h2>
           <p class="text-body-secondary">
             CPU averages the latest sampling interval; 100% is one CPU core and usage can exceed 100%. Memory is for the
             gateway process only, not the host or container total.
@@ -442,20 +479,13 @@ function StatusContent({ user, subscriptionResource = null }) {
                 ['JavaScript heap allocated', prettyBytes(status.resources.memory.heapTotalBytes, { binary: true })],
               ],
               ([label, value]) => (
-                <div class="col-12 col-sm-6 col-lg-3" key={label}>
-                  <div class="card h-100">
-                    <div class="card-body">
-                      <p>{label}</p>
-                      <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>
-                        {value ?? 'Collecting...'}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
+                <StatCard key={label} label={label} className="col-12 col-sm-6 col-lg-3">
+                  {value === null ? 'Collecting...' : <span class="font-monospace">{value}</span>}
+                </StatCard>
               ),
             )}
           </section>
-          <h2 class="h4">V2Ray process memory</h2>
+          <h2 class="h4 mt-4">V2Ray process memory</h2>
           <p class="text-body-secondary">
             Reported by V2Ray&apos;s StatsService every 5 seconds. Heap used is Go heap in use; runtime memory is memory
             obtained from the OS by the V2Ray process, not the Docker container total.
@@ -477,20 +507,13 @@ function StatusContent({ user, subscriptionResource = null }) {
                 ],
               ],
               ([label, value]) => (
-                <div class="col-12 col-sm-6" key={label}>
-                  <div class="card h-100">
-                    <div class="card-body">
-                      <p>{label}</p>
-                      <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>
-                        {value ?? 'Collecting...'}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
+                <StatCard key={label} label={label} className="col-12 col-sm-6">
+                  {value === null ? 'Collecting...' : <span class="font-monospace">{value}</span>}
+                </StatCard>
               ),
             )}
           </section>
-          <h2 class="h4">Proxy throughput</h2>
+          <h2 class="h4 mt-4">Proxy throughput</h2>
           <p class="text-body-secondary">Average over the latest five-second sample, measured at the gateway socket.</p>
           <section class="row g-3 mb-4" aria-label="Proxy throughput">
             {lodash.map(
@@ -499,16 +522,9 @@ function StatusContent({ user, subscriptionResource = null }) {
                 ['Download (proxy to client)', status.traffic.downloadBytesPerSecond],
               ],
               ([label, value]) => (
-                <div class="col-12 col-sm-6" key={label}>
-                  <div class="card">
-                    <div class="card-body">
-                      <p>{label}</p>
-                      <strong class="fs-2">
-                        <Rate value={value} />
-                      </strong>
-                    </div>
-                  </div>
-                </div>
+                <StatCard key={label} label={label} className="col-12 col-sm-6">
+                  <Rate value={value} />
+                </StatCard>
               ),
             )}
           </section>
@@ -525,7 +541,7 @@ function StatusContent({ user, subscriptionResource = null }) {
             {showHistory && <ResourceCharts />}
           </div>
           <Counters rows={status.connections} />
-          <h2 class="h4 mt-4" id="active-clients">
+          <h2 class="h4 mt-5" id="active-clients">
             Active clients by IP
           </h2>
           {status.clientDetails.omitted > 0 && (
@@ -546,204 +562,210 @@ function StatusContent({ user, subscriptionResource = null }) {
               associated with each connection.
             </p>
           )}
-          <Table
-            className="active-clients-table"
-            headings={[
-              'IP address',
-              ...(user.admin ? ['Subscriptions'] : []),
-              'Location',
-              'ISP / Network',
-              'Protocol / Transport',
-              status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets',
-              'Upload',
-              'Download',
-              'Details',
-              ...(user.admin && status.blocklistAvailable ? ['Actions'] : []),
-            ]}
-          >
-            {lodash.map(clientGroups, (group) => (
-              <Fragment key={group.ip}>
-                <tr>
-                  <th scope="row" class="font-monospace">
-                    {group.ip}
-                  </th>
-                  {user.admin && (
-                    <td>
-                      <SubscriptionNames
-                        connections={subscriptionsByIp.get(group.ip) ?? []}
-                        resource={subscriptionResource}
-                      />
-                    </td>
-                  )}
-                  <td>
-                    <IpLocation details={group.ipDetails} countries={group.countries} />
-                  </td>
-                  <td>{ipProvider(group.ipDetails)}</td>
-                  <td>
-                    {lodash.map(group.protocolTransports, (type) => (
-                      <div key={`${type.protocol}-${type.transport}`}>
-                        <ConnectionType protocol={type.protocol} transport={type.transport} />
-                      </div>
-                    ))}
-                  </td>
-                  <td>
-                    <span class="font-monospace">{group.active}</span>
-                    {group.traffic.sampledSockets < group.active && (
-                      <div class="small text-body-secondary">
-                        <span class="font-monospace">
-                          {group.traffic.sampledSockets}/{group.active}
-                        </span>{' '}
-                        sampled
-                      </div>
-                    )}
-                  </td>
-                  <td class="text-nowrap">
-                    <Rate value={group.traffic.uploadBytesPerSecond} />
-                  </td>
-                  <td class="text-nowrap">
-                    <Rate value={group.traffic.downloadBytesPerSecond} />
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-outline-secondary text-nowrap"
-                      aria-expanded={expandedIp === group.ip}
-                      aria-label={`${expandedIp === group.ip ? 'Hide' : 'View'} connections for ${group.ip}`}
-                      onClick={() => {
-                        const ip = expandedIp === group.ip ? null : group.ip;
-                        setExpandedIp(ip);
-                        window.history.replaceState(
-                          null,
-                          '',
-                          `${window.location.pathname}${ip ? `?client=${encodeURIComponent(ip)}` : ''}#active-clients`,
-                        );
-                      }}
-                    >
-                      {expandedIp === group.ip ? 'Hide' : 'View'}
-                    </button>
-                  </td>
-                  {user.admin && status.blocklistAvailable && (
-                    <td>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline-danger text-nowrap"
-                        disabled={busy}
-                        onClick={() => block(group.ip)}
-                      >
-                        Block IP
-                      </button>
-                    </td>
-                  )}
-                </tr>
-                {expandedIp === group.ip && (
-                  <tr>
-                    <td colSpan={clientColumns}>
-                      {group.ipDetails?.status === IP_DETAILS_STATUS.READY && (
-                        <dl class="row mb-3">
-                          {lodash.map(
-                            [
-                              ['Organization', group.ipDetails.organization],
-                              ['Timezone', group.ipDetails.timezone, true],
-                              ['Postal code', group.ipDetails.postal, true],
-                              [
-                                'Approximate coordinates',
-                                group.ipDetails.latitude !== null && group.ipDetails.longitude !== null
-                                  ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}`
-                                  : null,
-                                true,
-                              ],
-                            ],
-                            ([label, value, technical]) => (
-                              <Fragment key={label}>
-                                <dt class="col-sm-3">{label}</dt>
-                                <dd class={value && technical ? 'col-sm-9 font-monospace' : 'col-sm-9'}>
-                                  {value || 'Unknown'}
-                                </dd>
-                              </Fragment>
-                            ),
-                          )}
-                        </dl>
+          <div class="card shadow-sm">
+            <div class="card-body p-0">
+              <Table
+                className="active-clients-table"
+                headings={[
+                  'IP address',
+                  ...(user.admin ? ['Subscriptions'] : []),
+                  'Location',
+                  'ISP / Network',
+                  'Protocol / Transport',
+                  status.clientDetails.omitted ? 'Displayed sockets' : 'Open client sockets',
+                  'Upload',
+                  'Download',
+                  'Details',
+                  ...(user.admin && status.blocklistAvailable ? ['Actions'] : []),
+                ]}
+              >
+                {lodash.map(clientGroups, (group) => (
+                  <Fragment key={group.ip}>
+                    <tr>
+                      <th scope="row" class="font-monospace">
+                        {group.ip}
+                      </th>
+                      {user.admin && (
+                        <td>
+                          <SubscriptionNames
+                            connections={subscriptionsByIp.get(group.ip) ?? []}
+                            resource={subscriptionResource}
+                          />
+                        </td>
                       )}
-                      <Table
-                        headings={[
-                          'Connection ID',
-                          ...(user.admin ? ['Subscription'] : []),
-                          'Protocol / Transport',
-                          'Country',
-                          'Upload',
-                          'Download',
-                          'Reported client (User-Agent)',
-                          'Connected since (UTC)',
-                          'Open for (seconds)',
-                        ]}
-                      >
-                        {lodash.map(
-                          lodash.orderBy(
-                            lodash.filter(status.clients, (client) => client.ip === group.ip),
-                            ['connectedAt', 'connectionId'],
-                            ['desc', 'asc'],
-                          ),
-                          (client) => (
-                            <tr key={client.connectionId}>
-                              <th scope="row" class="font-monospace text-break">
-                                {client.connectionId}
-                              </th>
-                              {user.admin && (
-                                <td>
-                                  <SubscriptionNames
-                                    connections={
-                                      subscriptionsById.has(client.subscriptionId)
-                                        ? [subscriptionsById.get(client.subscriptionId)]
-                                        : []
-                                    }
-                                    resource={subscriptionResource}
-                                  />
-                                </td>
-                              )}
-                              <td>
-                                <ConnectionType protocol={client.protocol} transport={client.transport} />
-                              </td>
-                              <td>
-                                {client.countryName} (<span class="font-monospace">{client.countryCode}</span>)
-                              </td>
-                              <td class="text-nowrap">
-                                <Rate value={client.traffic.uploadBytesPerSecond} />
-                              </td>
-                              <td class="text-nowrap">
-                                <Rate value={client.traffic.downloadBytesPerSecond} />
-                              </td>
-                              <td class="font-monospace text-break">{client.userAgent}</td>
-                              <td>
-                                <time dateTime={client.connectedAt}>{client.connectedAt}</time>
-                              </td>
-                              <td class="font-monospace">{client.elapsedSeconds}</td>
-                            </tr>
-                          ),
+                      <td>
+                        <IpLocation details={group.ipDetails} countries={group.countries} />
+                      </td>
+                      <td>{ipProvider(group.ipDetails)}</td>
+                      <td>
+                        {lodash.map(group.protocolTransports, (type) => (
+                          <div key={`${type.protocol}-${type.transport}`}>
+                            <ConnectionType protocol={type.protocol} transport={type.transport} />
+                          </div>
+                        ))}
+                      </td>
+                      <td>
+                        <span class="font-monospace">{group.active}</span>
+                        {group.traffic.sampledSockets < group.active && (
+                          <div class="small text-body-secondary">
+                            <span class="font-monospace">
+                              {group.traffic.sampledSockets}/{group.active}
+                            </span>{' '}
+                            sampled
+                          </div>
                         )}
-                      </Table>
+                      </td>
+                      <td class="text-nowrap">
+                        <Rate value={group.traffic.uploadBytesPerSecond} />
+                      </td>
+                      <td class="text-nowrap">
+                        <Rate value={group.traffic.downloadBytesPerSecond} />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-outline-secondary text-nowrap"
+                          aria-expanded={expandedIp === group.ip}
+                          aria-label={`${expandedIp === group.ip ? 'Hide' : 'View'} connections for ${group.ip}`}
+                          onClick={() => {
+                            const ip = expandedIp === group.ip ? null : group.ip;
+                            setExpandedIp(ip);
+                            window.history.replaceState(
+                              null,
+                              '',
+                              `${window.location.pathname}${ip ? `?client=${encodeURIComponent(ip)}` : ''}#active-clients`,
+                            );
+                          }}
+                        >
+                          {expandedIp === group.ip ? 'Hide' : 'View'}
+                        </button>
+                      </td>
+                      {user.admin && status.blocklistAvailable && (
+                        <td>
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-outline-danger text-nowrap"
+                            disabled={busy}
+                            onClick={() => block(group.ip)}
+                          >
+                            Block IP
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                    {expandedIp === group.ip && (
+                      <tr>
+                        <td colSpan={clientColumns}>
+                          {group.ipDetails?.status === IP_DETAILS_STATUS.READY && (
+                            <dl class="row mb-3">
+                              {lodash.map(
+                                [
+                                  ['Organization', group.ipDetails.organization],
+                                  ['Timezone', group.ipDetails.timezone, true],
+                                  ['Postal code', group.ipDetails.postal, true],
+                                  [
+                                    'Approximate coordinates',
+                                    group.ipDetails.latitude !== null && group.ipDetails.longitude !== null
+                                      ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}`
+                                      : null,
+                                    true,
+                                  ],
+                                ],
+                                ([label, value, technical]) => (
+                                  <Fragment key={label}>
+                                    <dt class="col-sm-3">{label}</dt>
+                                    <dd class={value && technical ? 'col-sm-9 font-monospace' : 'col-sm-9'}>
+                                      {value || 'Unknown'}
+                                    </dd>
+                                  </Fragment>
+                                ),
+                              )}
+                            </dl>
+                          )}
+                          <Table
+                            headings={[
+                              'Connection ID',
+                              ...(user.admin ? ['Subscription'] : []),
+                              'Protocol / Transport',
+                              'Country',
+                              'Upload',
+                              'Download',
+                              'Reported client (User-Agent)',
+                              'Connected since (UTC)',
+                              'Open for (seconds)',
+                            ]}
+                          >
+                            {lodash.map(
+                              lodash.orderBy(
+                                lodash.filter(status.clients, (client) => client.ip === group.ip),
+                                ['connectedAt', 'connectionId'],
+                                ['desc', 'asc'],
+                              ),
+                              (client) => (
+                                <tr key={client.connectionId}>
+                                  <th scope="row" class="font-monospace text-break">
+                                    {client.connectionId}
+                                  </th>
+                                  {user.admin && (
+                                    <td>
+                                      <SubscriptionNames
+                                        connections={
+                                          subscriptionsById.has(client.subscriptionId)
+                                            ? [subscriptionsById.get(client.subscriptionId)]
+                                            : []
+                                        }
+                                        resource={subscriptionResource}
+                                      />
+                                    </td>
+                                  )}
+                                  <td>
+                                    <ConnectionType protocol={client.protocol} transport={client.transport} />
+                                  </td>
+                                  <td>
+                                    {client.countryName} (<span class="font-monospace">{client.countryCode}</span>)
+                                  </td>
+                                  <td class="text-nowrap">
+                                    <Rate value={client.traffic.uploadBytesPerSecond} />
+                                  </td>
+                                  <td class="text-nowrap">
+                                    <Rate value={client.traffic.downloadBytesPerSecond} />
+                                  </td>
+                                  <td class="font-monospace text-break">{client.userAgent}</td>
+                                  <td>
+                                    <time dateTime={client.connectedAt}>{client.connectedAt}</time>
+                                  </td>
+                                  <td class="font-monospace">{client.elapsedSeconds}</td>
+                                </tr>
+                              ),
+                            )}
+                          </Table>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {!status.clientGroups.length && (
+                  <tr>
+                    <td colSpan={clientColumns} class="text-center text-body-secondary py-4">
+                      No active client connections.
                     </td>
                   </tr>
                 )}
-              </Fragment>
-            ))}
-            {!status.clientGroups.length && (
-              <tr>
-                <td colSpan={clientColumns}>No active client connections.</td>
-              </tr>
-            )}
-          </Table>
+              </Table>
+            </div>
+          </div>
           {status.blocklistAvailable && (
-            <p>
+            <p class="mt-3">
               <Link href="/blocked-ips">View blocked IPs</Link>
             </p>
           )}
-          <h2 class="h4 mt-4">Connections by country</h2>
+          <h2 class="h4 mt-5">Connections by country</h2>
           <p class="text-body-secondary">
             Uses trusted Cloudflare country data, falling back to IP geolocation. Pending or unavailable lookups appear
             as Unknown.
           </p>
           <Counters rows={status.countries} countries />
-          <footer class="mt-4 small text-body-secondary">
+          <footer class="mt-5 pt-3 border-top small text-body-secondary">
             <p>
               Started <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime{' '}
               <span class="font-monospace">{status.uptimeSeconds}s</span> -{' '}

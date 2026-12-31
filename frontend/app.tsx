@@ -1,4 +1,4 @@
-import { render, type VNode } from 'preact';
+import { render, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import Router, { route, type RoutableProps } from 'preact-router';
 import { Link } from 'preact-router/match';
@@ -14,18 +14,27 @@ import { BlockedIps, Destinations, Login, Register, Status, Subscriptions, Users
 
 type GuardProps = { user: unknown; children: VNode } & RoutableProps;
 
+function RedirectStatus({ children }: { children: ComponentChildren }) {
+  return (
+    <div class="d-flex align-items-center justify-content-center gap-2 py-5 text-body-secondary" role="status">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+      {children}
+    </div>
+  );
+}
+
 function Protected({ user, children }: GuardProps) {
   useEffect(() => {
     if (!user) route('/login', true);
   }, [user]);
-  return user ? children : <p role="status">Redirecting to login...</p>;
+  return user ? children : <RedirectStatus>Redirecting to login...</RedirectStatus>;
 }
 
 function PublicOnly({ user, children }: GuardProps) {
   useEffect(() => {
     if (user) route('/', true);
   }, [user]);
-  return user ? <p role="status">Opening dashboard...</p> : children;
+  return user ? <RedirectStatus>Opening dashboard...</RedirectStatus> : children;
 }
 
 function App() {
@@ -142,14 +151,16 @@ function App() {
 
   if (loading)
     return (
-      <main class="container py-5">
-        <p role="status">Loading...</p>
+      <main class="container py-5 text-center">
+        <div class="spinner-border text-primary my-5" role="status">
+          <span class="visually-hidden">Loading...</span>
+        </div>
       </main>
     );
   return (
     <>
       <Navbar user={user} pathname={pathname} onLogout={logout} />
-      <main class="container pb-5">
+      <main class="container py-4 pb-5">
         {error && (
           <div class="alert alert-danger" role="alert">
             {error}
@@ -181,9 +192,12 @@ function App() {
             <PublicOnly path="/register" user={user}>
               <Register onRegistered={registered} />
             </PublicOnly>
-            <section default>
-              <h1>Page not found</h1>
-              <Link href="/">Go to status</Link>
+            <section default class="text-center py-5">
+              <h1 class="display-6">Page not found</h1>
+              <p class="text-body-secondary">The page you were looking for does not exist.</p>
+              <Link href="/" class="btn btn-primary">
+                Go to status
+              </Link>
             </section>
           </Router>
         </RealtimeContext.Provider>

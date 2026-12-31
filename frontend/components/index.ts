@@ -1,4 +1,5 @@
 export { default as AccountForm } from './AccountForm.tsx';
+export { default as GlobeMap } from './GlobeMap.tsx';
 export { default as Navbar } from './Navbar.tsx';
 export { default as ProtocolTransportMatrix } from './ProtocolTransportMatrix.tsx';
 export { default as ResourceCharts } from './ResourceCharts.tsx';

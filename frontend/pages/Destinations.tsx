@@ -145,7 +145,8 @@ function RetentionForm({ hours, onSave }) {
   }
 
   return (
-    <div class="mb-4">
+    <div class="card card-body shadow-sm mb-4">
+      <h2 class="h5 mb-3">Observation window</h2>
       <form class="d-flex flex-column flex-sm-row align-items-sm-end gap-2" onSubmit={save}>
         <div>
           <label class="form-label" htmlFor="destination-retention">
@@ -171,17 +172,17 @@ function RetentionForm({ hours, onSave }) {
           {busy ? 'Saving...' : 'Save retention'}
         </button>
       </form>
-      <p id="destination-retention-help" class="small text-body-secondary mt-2">
+      <p id="destination-retention-help" class="small text-body-secondary mt-2 mb-0">
         Applies to all subscriptions. Older domains expire after this many hours without another observation. Shortening
         retention removes older history; increasing it cannot restore deleted history.
       </p>
       {error && (
-        <div class="alert alert-danger" role="alert">
+        <div class="alert alert-danger mt-3 mb-0" role="alert">
           {error}
         </div>
       )}
       {saved && (
-        <p class="text-success" role="status">
+        <p class="text-success mt-3 mb-0" role="status">
           Domain retention saved.
         </p>
       )}
@@ -245,36 +246,38 @@ function DestinationList() {
         per subscription and domain.
       </p>
       <form
-        class="d-flex flex-column flex-sm-row align-items-sm-end gap-2 mb-3"
+        class="card card-body shadow-sm mb-4"
         onSubmit={(event) => {
           event.preventDefault();
           navigate({ query: draft.trim(), cursors: [null] });
         }}
       >
-        <div class="flex-grow-1">
-          <label class="form-label" htmlFor="destination-search">
-            Domain or subscription name
-          </label>
-          <input
-            id="destination-search"
-            class="form-control"
-            type="search"
-            maxLength={253}
-            value={draft}
-            onInput={(event) => setDraft(event.currentTarget.value)}
-          />
+        <div class="d-flex flex-column flex-sm-row align-items-sm-end gap-2">
+          <div class="flex-grow-1">
+            <label class="form-label" htmlFor="destination-search">
+              Domain or subscription name
+            </label>
+            <input
+              id="destination-search"
+              class="form-control"
+              type="search"
+              maxLength={253}
+              value={draft}
+              onInput={(event) => setDraft(event.currentTarget.value)}
+            />
+          </div>
+          <button class="btn btn-primary" type="submit">
+            Search
+          </button>
+          <button
+            class="btn btn-outline-secondary"
+            type="button"
+            disabled={loading}
+            onClick={() => navigate({ query: search.query, cursors: [null] })}
+          >
+            Refresh
+          </button>
         </div>
-        <button class="btn btn-primary" type="submit">
-          Search
-        </button>
-        <button
-          class="btn btn-outline-secondary"
-          type="button"
-          disabled={loading}
-          onClick={() => navigate({ query: search.query, cursors: [null] })}
-        >
-          Refresh
-        </button>
       </form>
       {error && (
         <div class="alert alert-danger" role="alert">
@@ -287,9 +290,17 @@ function DestinationList() {
         </div>
       )}
       {data?.destinationStats?.status === COLLECTION_STATUS.LOADING && (
-        <p role="status">Waiting for the V2Ray destination stream...</p>
+        <p class="d-flex align-items-center gap-2 text-body-secondary" role="status">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+          Waiting for the V2Ray destination stream...
+        </p>
       )}
-      {loading && <p role="status">Loading destinations...</p>}
+      {loading && (
+        <p class="d-flex align-items-center gap-2 text-body-secondary" role="status">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+          Loading destinations...
+        </p>
+      )}
       {data && (
         <>
           {data.destinationSummaries?.length > 0 && (
@@ -365,28 +376,32 @@ function DestinationList() {
             </div>
             <div id="destination-domains" hidden={!domainsOpen}>
               {domainsOpen && (
-                <Table headings={['Domain', 'Subscription', 'Last observed']}>
-                  {lodash.map(data.destinations, (destination) => (
-                    <tr key={`${destination.subscriptionId}:${destination.domain}`}>
-                      <th scope="row">
-                        <code class="text-break">{destination.domain}</code>
-                      </th>
-                      <td class="text-break">{destination.subscriptionName}</td>
-                      <td>
-                        <time dateTime={destination.lastSeen}>{formatDateTime(destination.lastSeen)}</time>
-                      </td>
-                    </tr>
-                  ))}
-                  {!data.destinations.length && (
-                    <tr>
-                      <td colSpan={3}>
-                        {search.query
-                          ? `No matching destinations in the last ${data.destinationRetentionHours} hours.`
-                          : `No domains observed in the last ${data.destinationRetentionHours} hours.`}
-                      </td>
-                    </tr>
-                  )}
-                </Table>
+                <div class="card shadow-sm">
+                  <div class="card-body p-0">
+                    <Table headings={['Domain', 'Subscription', 'Last observed']}>
+                      {lodash.map(data.destinations, (destination) => (
+                        <tr key={`${destination.subscriptionId}:${destination.domain}`}>
+                          <th scope="row">
+                            <code class="text-break">{destination.domain}</code>
+                          </th>
+                          <td class="text-break">{destination.subscriptionName}</td>
+                          <td>
+                            <time dateTime={destination.lastSeen}>{formatDateTime(destination.lastSeen)}</time>
+                          </td>
+                        </tr>
+                      ))}
+                      {!data.destinations.length && (
+                        <tr>
+                          <td colSpan={3} class="text-center text-body-secondary py-4">
+                            {search.query
+                              ? `No matching destinations in the last ${data.destinationRetentionHours} hours.`
+                              : `No domains observed in the last ${data.destinationRetentionHours} hours.`}
+                          </td>
+                        </tr>
+                      )}
+                    </Table>
+                  </div>
+                </div>
               )}
             </div>
           </section>
@@ -423,11 +438,16 @@ function DestinationList() {
 export default function Destinations({ user }) {
   return (
     <section aria-label="Destination history">
-      <h1>Destinations</h1>
+      <div class="mb-4">
+        <h1 class="h2 mb-1">Destinations</h1>
+        <p class="text-body-secondary mb-0">
+          Domains observed through gateway tunnels, grouped by category and summarized per subscription.
+        </p>
+      </div>
       {user.admin ? (
         <DestinationList />
       ) : (
-        <div class="alert alert-danger" role="alert">
+        <div class="alert alert-warning" role="alert">
           Administrator access is required.
         </div>
       )}

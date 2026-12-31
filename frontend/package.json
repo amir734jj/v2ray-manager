@@ -13,6 +13,7 @@
     "@v2ray-manager/gateway": "1.0.0",
     "axios": "^1.13.2",
     "bootstrap": "^5.3.3",
+    "cobe": "^2.2.1",
     "culori": "^4.0.2",
     "geist": "^1.10.0",
     "lodash": "^4.18.1",

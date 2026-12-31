@@ -207,48 +207,56 @@ function SubscriptionList() {
         </div>
       )}
       <form
-        class="d-flex flex-column flex-sm-row align-items-sm-end gap-2 mb-4"
+        class="card card-body shadow-sm mb-4"
         onSubmit={(event) => {
           event.preventDefault();
           perform('/api/connections', { name, maxConcurrentIps: Number(maxConcurrentIps) });
         }}
       >
-        <div class="flex-grow-1">
-          <label class="form-label" htmlFor="subscription-name">
-            Subscription name
-          </label>
-          <input
-            id="subscription-name"
-            class="form-control"
-            value={name}
-            required
-            maxLength={128}
-            disabled={busy}
-            onInput={(event) => setName(event.currentTarget.value)}
-          />
+        <h2 class="h5 mb-3">Create a subscription</h2>
+        <div class="d-flex flex-column flex-sm-row align-items-sm-end gap-2">
+          <div class="flex-grow-1">
+            <label class="form-label" htmlFor="subscription-name">
+              Subscription name
+            </label>
+            <input
+              id="subscription-name"
+              class="form-control"
+              value={name}
+              required
+              maxLength={128}
+              disabled={busy}
+              onInput={(event) => setName(event.currentTarget.value)}
+            />
+          </div>
+          <div>
+            <label class="form-label" htmlFor="subscription-ip-limit">
+              Concurrent IP limit
+            </label>
+            <input
+              id="subscription-ip-limit"
+              class="form-control"
+              type="number"
+              min="0"
+              max="2147483647"
+              step="1"
+              required
+              value={maxConcurrentIps}
+              disabled={busy}
+              onInput={(event) => setMaxConcurrentIps(event.currentTarget.value)}
+            />
+          </div>
+          <button class="btn btn-primary flex-shrink-0" type="submit" disabled={busy || !name.trim()}>
+            Create subscription
+          </button>
         </div>
-        <div>
-          <label class="form-label" htmlFor="subscription-ip-limit">
-            Concurrent IP limit
-          </label>
-          <input
-            id="subscription-ip-limit"
-            class="form-control"
-            type="number"
-            min="0"
-            max="2147483647"
-            step="1"
-            required
-            value={maxConcurrentIps}
-            disabled={busy}
-            onInput={(event) => setMaxConcurrentIps(event.currentTarget.value)}
-          />
-        </div>
-        <button class="btn btn-primary flex-shrink-0" type="submit" disabled={busy || !name.trim()}>
-          Create subscription
-        </button>
       </form>
-      {loading && <p role="status">Loading subscriptions...</p>}
+      {loading && (
+        <p class="d-flex align-items-center gap-2 text-body-secondary" role="status">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+          Loading subscriptions...
+        </p>
+      )}
       {data?.tunnelError && (
         <div class="alert alert-danger" role="alert">
           {data.tunnelError}
@@ -270,11 +278,16 @@ function SubscriptionList() {
           {data.coreStats.status === COLLECTION_STATUS.ERROR && ' (stale)'}
         </p>
       )}
-      {data?.connections.length === 0 && <p>No subscriptions yet. Create your first subscription above.</p>}
+      {data?.connections.length === 0 && (
+        <div class="card card-body shadow-sm text-center text-body-secondary py-5">
+          <p class="fw-semibold mb-1">No subscriptions yet</p>
+          <p class="mb-0">Create your first subscription above to get a private subscription URL.</p>
+        </div>
+      )}
       {data && (
-        <div class="d-grid gap-3">
+        <div class="d-grid gap-4">
           {lodash.map(data.connections, (connection) => (
-            <article class="card" key={connection.id} aria-labelledby={`connection-${connection.id}`}>
+            <article class="card shadow-sm" key={connection.id} aria-labelledby={`connection-${connection.id}`}>
               <div class="card-body">
                 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                   <div class="mw-100">
@@ -441,7 +454,7 @@ function SubscriptionList() {
                 </details>
                 <IpLimitForm connection={connection} busy={busy} onSave={perform} />
               </div>
-              <div class="card-footer d-flex flex-wrap gap-2">
+              <div class="card-footer bg-transparent d-flex flex-wrap gap-2">
                 <button
                   type="button"
                   class="btn btn-sm btn-outline-secondary"
@@ -504,11 +517,16 @@ function SubscriptionList() {
 export default function Subscriptions({ user }) {
   return (
     <section aria-label="Subscription management">
-      <h1>Subscriptions</h1>
+      <div class="mb-4">
+        <h1 class="h2 mb-1">Subscriptions</h1>
+        <p class="text-body-secondary mb-0">
+          Create subscription URLs, monitor live tunnels and manage the profiles clients download.
+        </p>
+      </div>
       {user.admin ? (
         <SubscriptionList />
       ) : (
-        <div class="alert alert-danger" role="alert">
+        <div class="alert alert-warning" role="alert">
           Administrator access is required.
         </div>
       )}

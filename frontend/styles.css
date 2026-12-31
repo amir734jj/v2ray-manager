@@ -14,9 +14,13 @@ input::placeholder,
 }
 
 time,
-input[type="number"],
+input[type='number'],
 .uplot .u-value {
   font-family: var(--font-geist-mono);
+}
+
+[id] {
+  scroll-margin-top: 5rem;
 }
 
 .active-clients-table {
