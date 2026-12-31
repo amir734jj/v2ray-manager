@@ -9,6 +9,8 @@ traffic and resources.
 Client :443 -> Cloudflare -> Coolify -> gateway -> V2Ray
 ```
 
+![alt text](image.png)
+
 ## Deploy
 
 Deploy [docker-compose.yaml](./docker-compose.yaml) with:

@@ -5,10 +5,18 @@ import lodash from 'lodash';
 import { IP_DETAILS_STATUS } from '@v2ray-manager/gateway/shared';
 
 const ROTATION_SPEED = 0.0025;
-const MIN_THETA = -0.6;
-const MAX_THETA = 0.6;
+const MIN_THETA = -1.2;
+const MAX_THETA = 1.2;
 const DEFAULT_PHI = -1.8;
 const DEFAULT_THETA = 0.3;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 1.35;
+const FIT_MARGIN = 0.9;
+const FIT_COVERAGE = 0.9;
+const MIN_FIT_CAP_RADIUS = 0.35;
+const MAX_FIT_CAP_RADIUS = Math.PI / 2 - 0.1;
+const MAP_SAMPLES_AT_1X = 16000;
 
 type ClientGroupLocation = {
   status: string;
@@ -52,6 +60,44 @@ function phiForLongitude(longitude: number): number {
   return -Math.PI / 2 - (longitude * Math.PI) / 180;
 }
 
+// cobe's theta tilts the globe; this value brings a latitude to the vertical centre.
+function thetaForLatitude(latitude: number): number {
+  return lodash.clamp((latitude * Math.PI) / 180, MIN_THETA, MAX_THETA);
+}
+
+// More samples keep the land dots fine-grained as the globe zooms in.
+function mapSamplesFor(zoom: number): number {
+  return Math.round(MAP_SAMPLES_AT_1X * zoom * zoom);
+}
+
+function angularDistance(from: [number, number], to: [number, number]): number {
+  const lat1 = (from[0] * Math.PI) / 180;
+  const lat2 = (to[0] * Math.PI) / 180;
+  const deltaLat = lat2 - lat1;
+  const deltaLon = ((to[1] - from[1]) * Math.PI) / 180;
+  const h = Math.sin(deltaLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLon / 2) ** 2;
+  return 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// Zooms just enough to fit the locations covering most active sockets around the largest cluster. Outliers that
+// account for less than the remaining share stay off-screen so a dominant region can be shown in detail.
+function fitZoomFor(places: Place[]): number {
+  const hub = places[0];
+  if (!hub) return MIN_ZOOM;
+  const total = lodash.sumBy(places, 'active');
+  const core: Place[] = [];
+  let covered = 0;
+  for (const place of places) {
+    core.push(place);
+    covered += place.active;
+    if (total > 0 && covered / total >= FIT_COVERAGE) break;
+  }
+  const spread =
+    lodash.max(lodash.map(core, (place: Place): number => angularDistance(hub.location, place.location))) ?? 0;
+  const capRadius = lodash.clamp(spread * FIT_MARGIN, MIN_FIT_CAP_RADIUS, MAX_FIT_CAP_RADIUS);
+  return lodash.clamp(1 / Math.sin(capRadius), MIN_ZOOM, MAX_ZOOM);
+}
+
 function hasCoordinates(details: ClientGroupLocation | null | undefined): details is LocatedDetails {
   return (
     details?.status === IP_DETAILS_STATUS.READY &&
@@ -66,7 +112,7 @@ function locationLabel(details: ClientGroupLocation): string {
   return lodash.join(lodash.compact([details.city, details.region, details.country]), ', ') || 'Unknown location';
 }
 
-function collectPlaces(clientGroups: ClientGroup[]): PlacesSummary {
+function collectPlaces(clientGroups: ClientGroup[], zoom: number): PlacesSummary {
   const places = new Map<string, Place>();
   let activeSockets = 0;
   let locatedSockets = 0;
@@ -92,9 +138,10 @@ function collectPlaces(clientGroups: ClientGroup[]): PlacesSummary {
   const sorted: Place[] = lodash.orderBy(Array.from(places.values()), ['active', 'label'], ['desc', 'asc']);
   return {
     places: sorted,
+    // cobe draws markers in zoomed globe space, so divide by zoom to keep their on-screen size stable.
     markers: lodash.map(sorted, (place: Place): Marker => ({
       location: place.location,
-      size: lodash.clamp(0.045 + Math.log10(place.active + 1) * 0.035, 0.045, 0.11),
+      size: lodash.clamp(0.045 + Math.log10(place.active + 1) * 0.035, 0.045, 0.11) / zoom,
     })),
     activeSockets,
     unlocatedSockets: Math.max(0, activeSockets - locatedSockets),
@@ -112,10 +159,12 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
   const oriented = useRef<boolean>(false);
   const lastView = useRef<{ phi: number; theta: number }>({ phi: NaN, theta: NaN });
   const reducedMotion = useRef<boolean>(false);
+  const zoomRef = useRef<number>(MIN_ZOOM);
+  const [zoom, setZoom] = useState<number>(MIN_ZOOM);
   const [available, setAvailable] = useState<boolean>(true);
   const { places, markers, activeSockets, unlocatedSockets } = useMemo<PlacesSummary>(
-    () => collectPlaces(clientGroups),
-    [clientGroups],
+    () => collectPlaces(clientGroups, zoom),
+    [clientGroups, zoom],
   );
 
   const applyRotation = useCallback((force = false): void => {
@@ -127,16 +176,25 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
     instance.update({ phi: phi.current, theta: theta.current });
   }, []);
 
+  const zoomTo = useCallback((value: number): void => {
+    const next = lodash.clamp(value, MIN_ZOOM, MAX_ZOOM);
+    zoomRef.current = next;
+    setZoom(next);
+    if (globe.current) globe.current.update({ scale: next, mapSamples: mapSamplesFor(next) });
+  }, []);
+
   useEffect(() => {
     markersRef.current = markers;
     if (!oriented.current && places.length) {
       phi.current = phiForLongitude(places[0].location[1]);
+      theta.current = thetaForLatitude(places[0].location[0]);
       oriented.current = true;
       lastView.current = { phi: NaN, theta: NaN };
+      zoomTo(fitZoomFor(places));
       applyRotation();
     }
     if (globe.current) globe.current.update({ markers });
-  }, [markers, places, applyRotation]);
+  }, [markers, places, applyRotation, zoomTo]);
 
   useEffect(() => {
     const element = wrapper.current;
@@ -160,7 +218,8 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
 
     function animate(): void {
       if (!globe.current) return;
-      if (!drag.current) phi.current += ROTATION_SPEED;
+      // Keep a zoomed-in regional view steady; only the full-globe view spins on its own.
+      if (!drag.current && zoomRef.current <= MIN_ZOOM + 0.01) phi.current += ROTATION_SPEED;
       applyRotation();
       frame = requestAnimationFrame(animate);
     }
@@ -175,9 +234,9 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
           theta: theta.current,
           dark: 1,
           diffuse: 1.2,
-          scale: 1,
-          mapSamples: 16000,
-          mapBrightness: 6,
+          scale: zoomRef.current,
+          mapSamples: mapSamplesFor(zoomRef.current),
+          mapBrightness: 4,
           baseColor: [0.34, 0.41, 0.55],
           markerColor: [0.43, 0.66, 1],
           glowColor: [0.2, 0.24, 0.3],
@@ -194,6 +253,11 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
       }
     }
 
+    function onWheel(event: WheelEvent): void {
+      event.preventDefault();
+      zoomTo(zoomRef.current * Math.exp(-event.deltaY * 0.0015));
+    }
+
     const observer = new ResizeObserver((entries: ResizeObserverEntry[]): void => {
       const width = Math.floor(entries[0].contentRect.width);
       if (width <= 0) {
@@ -207,11 +271,26 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
       else create(width);
     });
     observer.observe(element);
+    element.addEventListener('wheel', onWheel, { passive: false });
     return () => {
+      element.removeEventListener('wheel', onWheel);
       observer.disconnect();
       destroy();
     };
-  }, [applyRotation]);
+  }, [applyRotation, zoomTo]);
+
+  function focusPlace(place: Place): void {
+    phi.current = phiForLongitude(place.location[1]);
+    theta.current = thetaForLatitude(place.location[0]);
+    lastView.current = { phi: NaN, theta: NaN };
+    applyRotation();
+  }
+
+  function fitUsers(): void {
+    if (!places.length) return;
+    focusPlace(places[0]);
+    zoomTo(fitZoomFor(places));
+  }
 
   function pointerDown(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
     drag.current = { x: event.clientX, y: event.clientY };
@@ -261,6 +340,44 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
           </div>
           <div class="row g-4 align-items-center">
             <div class="col-lg-7">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <span class="small text-body-secondary">
+                  Drag to rotate, scroll to zoom, or pick a location to center it.
+                </span>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="small font-monospace text-body-secondary" aria-live="polite">
+                    {zoom.toFixed(1)}×
+                  </span>
+                  <div class="btn-group btn-group-sm" role="group" aria-label="Globe zoom controls">
+                    <button
+                      type="button"
+                      class="btn btn-outline-secondary"
+                      aria-label="Zoom out"
+                      disabled={zoom <= MIN_ZOOM}
+                      onClick={() => zoomTo(zoomRef.current / ZOOM_STEP)}
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-outline-secondary"
+                      aria-label="Zoom in"
+                      disabled={zoom >= MAX_ZOOM}
+                      onClick={() => zoomTo(zoomRef.current * ZOOM_STEP)}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-primary"
+                    disabled={!places.length}
+                    onClick={fitUsers}
+                  >
+                    Fit users
+                  </button>
+                </div>
+              </div>
               <div
                 ref={wrapper}
                 class="mx-auto"
@@ -288,26 +405,29 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
             </div>
             <div class="col-lg-5">
               {places.length > 0 ? (
-                <ul class="list-group list-group-flush" aria-label="Active user locations">
+                <div class="list-group list-group-flush" role="group" aria-label="Active user locations">
                   {lodash.map(places, (place) => (
-                    <li
-                      class="list-group-item d-flex justify-content-between align-items-start gap-3 px-0"
+                    <button
+                      type="button"
+                      class="list-group-item list-group-item-action d-flex justify-content-between align-items-start gap-3 text-start"
                       key={place.key}
+                      title={`Center the globe on ${place.label}`}
+                      onClick={() => focusPlace(place)}
                     >
-                      <div class="text-break">
-                        <div class="fw-semibold">{place.label}</div>
-                        <div class="small text-body-secondary">
+                      <span class="text-break">
+                        <span class="d-block fw-semibold">{place.label}</span>
+                        <span class="d-block small text-body-secondary">
                           {place.countryCode ? `${place.countryCode} · ` : ''}
                           {place.ips} {place.ips === 1 ? 'IP address' : 'IP addresses'}
-                        </div>
-                      </div>
+                        </span>
+                      </span>
                       <span class="badge text-bg-primary rounded-pill flex-shrink-0" title="Open client sockets">
                         {place.active}
                         <span class="visually-hidden"> open client sockets</span>
                       </span>
-                    </li>
+                    </button>
                   ))}
-                </ul>
+                </div>
               ) : (
                 <div class="text-center text-body-secondary py-4">
                   <p class="fw-semibold mb-1">
