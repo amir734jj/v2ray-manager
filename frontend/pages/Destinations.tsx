@@ -52,72 +52,199 @@ function categoryColor(index: number | null) {
   });
 }
 
-function CategoryBarChart({ summaries }) {
-  const categoryIndexes = new Map<string, number | null>();
-  for (const summary of summaries) {
-    for (const category of summary.categories ?? []) categoryIndexes.set(category.name, category.colorIndex);
-  }
-  const categories = lodash.sortBy(Array.from(categoryIndexes), ([category]) => category);
+type DestinationCategory = {
+  name: string;
+  count: number;
+  percentage: number;
+  colorIndex: number | null;
+};
 
+type DestinationSummary = {
+  subscriptionId: string;
+  subscriptionName: string;
+  domainCount: number;
+  retentionHours: number;
+  sentence: string;
+  categories?: DestinationCategory[];
+};
+
+type SortMode = 'top' | 'domains' | 'name';
+
+const OTHER_CATEGORY = 'other';
+
+function categoryLabel(name: string): string {
+  if (name === OTHER_CATEGORY) return 'Other / unclassified';
+  const [first, ...rest] = name.split(' ');
+  const firstLabel = first === 'cdn' ? 'CDN' : `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
+  return [firstLabel, ...rest].join(' ');
+}
+
+function orderedCategories(summary: DestinationSummary): DestinationCategory[] {
+  return lodash.orderBy(summary.categories ?? [], ['count', 'name'], ['desc', 'asc']);
+}
+
+function topCategory(summary: DestinationSummary): DestinationCategory | null {
+  return orderedCategories(summary)[0] ?? null;
+}
+
+function sortSummaries(summaries: DestinationSummary[], sort: SortMode): DestinationSummary[] {
+  if (sort === 'name')
+    return lodash.orderBy(summaries, [(summary: DestinationSummary): string => summary.subscriptionName.toLowerCase()]);
+  if (sort === 'domains')
+    return lodash.orderBy(
+      summaries,
+      ['domainCount', (summary: DestinationSummary): string => summary.subscriptionName.toLowerCase()],
+      ['desc', 'asc'],
+    );
+  return lodash.orderBy(
+    summaries,
+    [
+      (summary: DestinationSummary): string => {
+        const top = topCategory(summary);
+        return !top || top.name === OTHER_CATEGORY ? '\uffff' : top.name.toLowerCase();
+      },
+      (summary: DestinationSummary): number => -(topCategory(summary)?.percentage ?? 0),
+      (summary: DestinationSummary): string => summary.subscriptionName.toLowerCase(),
+    ],
+    ['asc', 'asc', 'asc'],
+  );
+}
+
+function combinedTopCategories(summaries: DestinationSummary[]): DestinationCategory[] {
+  const totals = new Map<string, DestinationCategory>();
+  for (const summary of summaries) {
+    for (const category of summary.categories ?? []) {
+      const total = totals.get(category.name) ?? { ...category, count: 0 };
+      total.count += category.count;
+      totals.set(category.name, total);
+    }
+  }
+  const all = Array.from(totals.values());
+  const totalCount = lodash.sumBy(all, 'count');
+  return lodash
+    .orderBy(all, ['count', 'name'], ['desc', 'asc'])
+    .slice(0, 4)
+    .map((category) => ({
+      ...category,
+      percentage: totalCount ? Math.round((category.count * 100) / totalCount) : 0,
+    }));
+}
+
+function CategorySwatch({ index }: { index: number | null }) {
   return (
-    <div>
-      {categories.length > 0 && (
-        <div class="d-flex flex-wrap gap-3 mb-3 small" aria-label="Category legend">
-          {lodash.map(categories, ([category, index]) => (
-            <span key={category} class="text-break">
-              <span
-                aria-hidden="true"
-                class="d-inline-block rounded me-1"
-                style={{
-                  width: '0.75rem',
-                  height: '0.75rem',
-                  verticalAlign: '-0.1rem',
-                  background: categoryColor(index),
-                }}
-              />
-              {category}
+    <span
+      aria-hidden="true"
+      class="d-inline-block rounded me-1"
+      style={{ width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem', background: categoryColor(index) }}
+    />
+  );
+}
+
+function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; sort: SortMode }) {
+  const ordered = sortSummaries(summaries, sort);
+  const overall = combinedTopCategories(summaries);
+  return (
+    <>
+      {overall.length > 0 && (
+        <div
+          class="d-flex flex-wrap align-items-center gap-2 small mb-3"
+          aria-label="Most common categories across all subscriptions"
+        >
+          <span class="text-body-secondary">All subscriptions combined (top categories):</span>
+          {lodash.map(overall, (category) => (
+            <span class="d-inline-flex align-items-center border rounded-pill px-2 py-1" key={category.name}>
+              <CategorySwatch index={category.colorIndex} />
+              <span class={category.name === OTHER_CATEGORY ? 'text-body-secondary' : undefined}>
+                {categoryLabel(category.name)}
+              </span>
+              <span class="font-monospace ms-1">{category.percentage}%</span>
             </span>
           ))}
         </div>
       )}
-      <div class="d-grid gap-3">
-        {lodash.map(summaries, (summary) => {
-          const segments = lodash.sortBy(summary.categories ?? [], 'name');
-          return (
-            <div key={summary.subscriptionId}>
-              <div class="d-flex justify-content-between gap-2 mb-1">
-                <span class="fw-semibold text-break">{summary.subscriptionName}</span>
-                <span class="small text-body-secondary flex-shrink-0">{summary.domainCount} domains</span>
-              </div>
-              {segments.length ? (
-                <div
-                  class="d-flex overflow-hidden rounded"
-                  style={{ height: '1.75rem' }}
-                  role="img"
-                  aria-label={`${summary.subscriptionName}: ${lodash.join(
-                    lodash.map(
-                      segments,
-                      (category) => `${category.name} ${category.count} domains (${category.percentage}%)`,
-                    ),
-                    ', ',
-                  )}`}
-                >
-                  {lodash.map(segments, (category) => (
-                    <div
-                      key={category.name}
-                      title={`${category.name}: ${category.count} domains (${category.percentage}%)`}
-                      style={{ flex: `${category.count} 1 0%`, background: categoryColor(category.colorIndex) }}
-                    />
-                  ))}
+      <div class="card shadow-sm">
+        <ul class="list-group list-group-flush">
+          {lodash.map(ordered, (summary) => {
+            const categories = orderedCategories(summary);
+            const top = categories[0] ?? null;
+            const topNamed = lodash.find(categories, (category) => category.name !== OTHER_CATEGORY) ?? null;
+            return (
+              <li class="list-group-item p-3" key={summary.subscriptionId}>
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                  <div>
+                    <h3 class="h6 mb-1 text-break">{summary.subscriptionName}</h3>
+                    {top ? (
+                      <p class="small mb-0">
+                        Mostly{' '}
+                        <strong class={top.name === OTHER_CATEGORY ? 'text-body-secondary' : undefined}>
+                          {categoryLabel(top.name)}
+                        </strong>{' '}
+                        <span class="font-monospace">{top.percentage}%</span>
+                        {top.name === OTHER_CATEGORY && topNamed && (
+                          <>
+                            {' '}
+                            · highest named category: <strong>{categoryLabel(topNamed.name)}</strong>{' '}
+                            <span class="font-monospace">{topNamed.percentage}%</span>
+                          </>
+                        )}
+                      </p>
+                    ) : (
+                      <p class="small text-body-secondary mb-0">No categorized domains.</p>
+                    )}
+                  </div>
+                  <span class="badge text-bg-secondary rounded-pill flex-shrink-0">
+                    {summary.domainCount} {summary.domainCount === 1 ? 'domain' : 'domains'}
+                  </span>
                 </div>
-              ) : (
-                <div class="small text-body-secondary">No categorized domains.</div>
-              )}
-            </div>
-          );
-        })}
+                {categories.length > 0 && (
+                  <>
+                    <div
+                      class="d-flex overflow-hidden rounded mt-2 mb-2"
+                      style={{ height: '1.5rem' }}
+                      role="img"
+                      aria-label={`${summary.subscriptionName}: ${lodash.join(
+                        lodash.map(
+                          categories,
+                          (category) =>
+                            `${categoryLabel(category.name)} ${category.count} domains (${category.percentage}%)`,
+                        ),
+                        ', ',
+                      )}`}
+                    >
+                      {lodash.map(categories, (category) => (
+                        <div
+                          key={category.name}
+                          title={`${categoryLabel(category.name)}: ${category.count} domains (${category.percentage}%)`}
+                          style={{ flex: `${category.count} 1 0%`, background: categoryColor(category.colorIndex) }}
+                        />
+                      ))}
+                    </div>
+                    <ul
+                      class="list-unstyled d-flex flex-wrap gap-2 small mb-0"
+                      aria-label={`Category breakdown for ${summary.subscriptionName}`}
+                    >
+                      {lodash.map(categories, (category) => (
+                        <li
+                          key={category.name}
+                          class={category === top ? 'fw-semibold' : undefined}
+                          title={`${category.count} ${category.count === 1 ? 'domain' : 'domains'}`}
+                        >
+                          <CategorySwatch index={category.colorIndex} />
+                          <span class={category.name === OTHER_CATEGORY ? 'text-body-secondary' : undefined}>
+                            {categoryLabel(category.name)}
+                          </span>{' '}
+                          <span class="font-monospace text-body-secondary">{category.percentage}%</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -199,6 +326,7 @@ function DestinationList() {
   const [retentionHours, setRetentionHours] = useState(null);
   const [summariesOpen, setSummariesOpen] = useState(false);
   const [domainsOpen, setDomainsOpen] = useState(false);
+  const [sort, setSort] = useState<SortMode>('top');
 
   function navigate(next) {
     setData(null);
@@ -304,17 +432,37 @@ function DestinationList() {
       {data && (
         <>
           {data.destinationSummaries?.length > 0 && (
-            <section class="mb-4" aria-label="Destination category chart">
-              <h2 class="h5">Domain category distribution</h2>
-              <p class="small text-body-secondary">
-                Category share by subscription within the retained domain period. Each segment represents the percentage
-                of unique domains.
-              </p>
-              <CategoryBarChart summaries={data.destinationSummaries} />
+            <section class="mb-5" aria-label="Category usage by subscription">
+              <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+                <div>
+                  <h2 class="h4 mb-1">Who uses which categories</h2>
+                  <p class="small text-body-secondary mb-0">
+                    Category mix of each subscription&apos;s unique domains
+                    {retentionHours !== null ? ` in the last ${retentionHours} hours` : ''}, largest category first.
+                    This describes domain patterns, not exact usage or intent.
+                  </p>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <label class="form-label mb-0 text-nowrap" htmlFor="destination-sort">
+                    Sort by
+                  </label>
+                  <select
+                    id="destination-sort"
+                    class="form-select form-select-sm w-auto"
+                    value={sort}
+                    onChange={(event) => setSort(event.currentTarget.value as SortMode)}
+                  >
+                    <option value="top">Top category</option>
+                    <option value="domains">Domain count</option>
+                    <option value="name">Subscription name</option>
+                  </select>
+                </div>
+              </div>
+              <CategoryUsage summaries={data.destinationSummaries} sort={sort} />
             </section>
           )}
           {data.destinationSummaries?.length > 0 && (
-            <section class="mb-4" aria-label="Subscription activity summaries">
+            <section class="mb-5" aria-label="Subscription activity summaries">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                 <h2 class="h5 mb-0">Activity summaries</h2>
                 <button
