@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
-import { api, errorMessage } from '../api.ts';
-import Table from '../components/Table.tsx';
-import { useResource } from '../useResource.ts';
+import { api, errorMessage, useResource } from '..';
+import { Table } from '../components';
 
 export default function BlockedIps({ user }) {
   const { data: status, error: refreshError, loading, refresh } = useResource('/api/status.tson');

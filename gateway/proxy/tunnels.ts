@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_USER_AGENT_LENGTH, trackConnection } from '../services/status.ts';
-import { clientAddress } from '../services/client-ip.ts';
+import { parsePort } from '../config';
+import { clientAddress, MAX_USER_AGENT_LENGTH, trackConnection } from '../services';
 import { parseTunnelPath } from './paths.ts';
 import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
-import { parsePort } from '../services/config.ts';
 import { createTunnelDiagnostics } from './diagnostics.ts';
 
 export function createTunnelHandler({

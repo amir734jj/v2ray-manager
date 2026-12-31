@@ -13,29 +13,40 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
     serveClient: false,
     maxHttpBufferSize: 16384,
   });
+  // Long enough for every subscriber in one coalesced wave to share a single computed snapshot.
   const snapshots = {
-    status: createSnapshotCache(() => statusSnapshot(blocklist, ipDetails, false)),
-    adminStatus: createSnapshotCache(() => statusSnapshot(blocklist, ipDetails, true, diagnostics)),
-    users: createSnapshotCache(() => usersSnapshot(accounts)),
-    connections: createSnapshotCache(() => connectionsSnapshot(tunnels)),
+    status: createSnapshotCache(() => statusSnapshot(blocklist, ipDetails, false), { ttl: 1000 }),
+    adminStatus: createSnapshotCache(() => statusSnapshot(blocklist, ipDetails, true, diagnostics), { ttl: 1000 }),
+    users: createSnapshotCache(() => usersSnapshot(accounts), { ttl: 1000 }),
+    connections: createSnapshotCache(() => connectionsSnapshot(tunnels), { ttl: 1000 }),
   };
   const clients = new Set();
   const notify = resource => {
     for (const client of clients) client.schedule(resource);
   };
-  const onStatus = () => {
-    snapshots.status.invalidate();
-    snapshots.adminStatus.invalidate();
-    notify('status');
-  };
-  const onUsers = () => {
-    snapshots.users.invalidate();
-    notify('users');
-  };
-  const onConnections = () => {
-    snapshots.connections.invalidate();
-    notify('connections');
-  };
+  const coalesceDelayMs = 200;
+  const pendingResources = new Set();
+  let pendingTimer;
+  function scheduleResource(resource) {
+    pendingResources.add(resource);
+    if (pendingTimer) return;
+    pendingTimer = setTimeout(() => {
+      pendingTimer = undefined;
+      const resources = [...pendingResources];
+      pendingResources.clear();
+      if (resources.includes('status')) {
+        snapshots.status.invalidate();
+        snapshots.adminStatus.invalidate();
+      }
+      if (resources.includes('users')) snapshots.users.invalidate();
+      if (resources.includes('connections')) snapshots.connections.invalidate();
+      for (const resource of resources) notify(resource);
+    }, coalesceDelayMs);
+    pendingTimer.unref();
+  }
+  const onStatus = () => scheduleResource('status');
+  const onUsers = () => scheduleResource('users');
+  const onConnections = () => scheduleResource('connections');
   const onHeartbeat = onConnections;
   const onRevoked = token => {
     for (const client of clients) {
@@ -48,6 +59,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
   gatewayEvents.on('heartbeat', onHeartbeat);
   gatewayEvents.on('session-revoked', onRevoked);
   server.once('close', () => {
+    clearTimeout(pendingTimer);
     gatewayEvents.off('status', onStatus);
     gatewayEvents.off('users', onUsers);
     gatewayEvents.off('connections', onConnections);

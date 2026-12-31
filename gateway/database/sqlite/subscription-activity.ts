@@ -14,6 +14,7 @@ export async function createSubscriptionActivity(database) {
 
   return {
     snapshot: id => saved.get(id),
+    entries: () => [...saved],
     async record(observations) {
       if (!Array.isArray(observations)) throw new TypeError('Subscription activity observations must be an array');
       const rows = lodash.map(observations, ({ id, lastTrafficAt, connectedSince }) => {

@@ -3,14 +3,10 @@ import { useState } from 'preact/hooks';
 import { Link } from 'preact-router/match';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage } from '../api.ts';
-import Table from '../components/Table.tsx';
-import ResourceCharts from '../components/ResourceCharts.tsx';
-import Rate from '../components/TrafficRate.tsx';
-import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.tsx';
-import TunnelDiagnostics from '../components/TunnelDiagnostics.tsx';
-import ProtocolTransportMatrix from '../components/ProtocolTransportMatrix.tsx';
-import { useResource } from '../useResource.ts';
+import { api, errorMessage, useResource } from '..';
+import {
+  ProtocolTransportMatrix, ResourceCharts, SubscriptionTrafficHistory, Table, TrafficRate as Rate, TunnelDiagnostics,
+} from '../components';
 
 function Counters({ rows, countries = false }) {
   const visibleRows = lodash.orderBy(

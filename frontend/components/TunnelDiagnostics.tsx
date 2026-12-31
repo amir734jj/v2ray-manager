@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { errorMessage } from '../api.ts';
+import { errorMessage } from '..';
 import Table from './Table.tsx';
 
 function eventLabel(event) {

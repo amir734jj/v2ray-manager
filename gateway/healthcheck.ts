@@ -1,5 +1,5 @@
 import { connect } from 'node:http2';
-import { readGatewayPort } from './services/config.ts';
+import { readGatewayPort } from './config';
 
 async function checkHttp(port, label) {
   const response = await fetch(`http://127.0.0.1:${port}/healthz`, {

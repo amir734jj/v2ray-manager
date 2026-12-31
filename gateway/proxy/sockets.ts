@@ -1,4 +1,4 @@
-import { isPublicIp } from '../services/blocklist.ts';
+import { isPublicIp } from '../services';
 import lodash from 'lodash';
 import createError from 'http-errors';
 

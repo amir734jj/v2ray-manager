@@ -1,0 +1,581 @@
+# Domain categories used to summarise observed destinations in the background worker.
+# keywords train the Bayes classifier; domains are exact matches checked before it runs.
+# Category order affects classifier output and category colour indexes; keep it stable.
+categories:
+  - name: social media
+    keywords:
+      - facebook
+      - instagram
+      - cdninstagram
+      - twitter
+      - x
+      - tiktok
+      - snapchat
+      - reddit
+      - linkedin
+      - pinterest
+    domains:
+      - facebook.com
+      - fbcdn.net
+      - instagram.com
+      - cdninstagram.com
+      - twitter.com
+      - x.com
+      - tiktok.com
+      - snapchat.com
+      - reddit.com
+      - linkedin.com
+      - pinterest.com
+  - name: video
+    keywords:
+      - googlevideo
+      - gvt1
+      - ytimg
+      - ggpht
+      - youtube
+      - youtu
+      - netflix
+      - twitch
+      - vimeo
+      - hulu
+      - disney
+      - primevideo
+    domains:
+      - googlevideo.com
+      - gvt1.com
+      - ytimg.com
+      - ggpht.com
+      - youtube.com
+      - youtu.be
+      - netflix.com
+      - twitch.tv
+      - vimeo.com
+      - hulu.com
+      - disneyplus.com
+      - primevideo.com
+  - name: music and audio
+    keywords:
+      - spotify
+      - soundcloud
+      - bandcamp
+      - applemusic
+      - deezer
+      - tidal
+      - podcast
+      - audible
+    domains:
+      - spotify.com
+      - spotifycdn.com
+      - scdn.co
+      - soundcloud.com
+      - sndcdn.com
+      - bandcamp.com
+      - music.apple.com
+      - deezer.com
+      - tidal.com
+      - audible.com
+  - name: messaging
+    keywords:
+      - whatsapp
+      - telegram
+      - discord
+      - messenger
+      - signal
+    domains:
+      - whatsapp.com
+      - whatsapp.net
+      - telegram.org
+      - discord.com
+      - discord.gg
+      - messenger.com
+      - signal.org
+  - name: email
+    keywords:
+      - gmail
+      - outlook
+      - hotmail
+      - mail
+      - proton
+      - yahoo
+      - icloud
+    domains:
+      - gmail.com
+      - outlook.com
+      - hotmail.com
+      - proton.me
+      - protonmail.com
+      - yahoo.com
+      - icloud.com
+  - name: search
+    keywords:
+      - google
+      - googleapis
+      - bing
+      - msn
+      - duckduckgo
+      - yandex
+      - baidu
+      - brave
+      - baloot
+      - rond
+    domains:
+      - google.com
+      - google.de
+      - googleapis.com
+      - bing.com
+      - msn.com
+      - duckduckgo.com
+      - yandex.com
+      - yandex.ru
+      - baidu.com
+      - search.brave.com
+  - name: advertising
+    keywords:
+      - mopub
+      - doubleclick
+      - googlesyndication
+      - googleadservices
+      - adservice
+      - ads
+    domains:
+      - mopub.com
+      - doubleclick.net
+      - googlesyndication.com
+      - googleadservices.com
+      - googletagmanager.com
+      - googletagservices.com
+      - ads.twitter.com
+  - name: analytics and telemetry
+    keywords:
+      - analytics
+      - telemetry
+      - sentry
+      - datadog
+      - segment
+      - mixpanel
+      - amplitude
+      - hotjar
+      - clarity
+    domains:
+      - google-analytics.com
+      - googletagmanager.com
+      - sentry.io
+      - datadoghq.com
+      - segment.io
+      - segment.com
+      - mixpanel.com
+      - amplitude.com
+      - hotjar.com
+      - clarity.ms
+  - name: finance
+    keywords:
+      - bourse-trader
+      - tradingview
+      - binance
+      - coinbase
+      - paypal
+      - stripe
+      - wise
+      - revolut
+      - kraken
+      - mellat
+      - saman
+      - sepehr
+      - tejarat
+      - snapp-pay
+      - snapp
+    domains:
+      - bourse-trader.ir
+      - tradingview.com
+      - binance.com
+      - coinbase.com
+      - paypal.com
+      - stripe.com
+      - wise.com
+      - revolut.com
+      - kraken.com
+      - bankmellat.ir
+      - bmi.ir
+      - sep.ir
+  - name: software and development
+    keywords:
+      - github
+      - gitlab
+      - bitbucket
+      - npm
+      - docker
+      - stackoverflow
+      - jetbrains
+      - visualstudio
+      - microsoft
+      - azure
+      - azureedge
+      - vscode
+    domains:
+      - github.com
+      - githubusercontent.com
+      - gitlab.com
+      - bitbucket.org
+      - npmjs.org
+      - docker.com
+      - stackoverflow.com
+      - jetbrains.com
+      - visualstudio.com
+      - vscode.dev
+      - microsoft.com
+      - azure.com
+  - name: cdn and infrastructure
+    keywords:
+      - cloudflare
+      - cloudflareinsights
+      - cloudfront
+      - akamai
+      - akamaihd
+      - fastly
+      - gstatic
+      - amazonaws
+      - akamai
+      - edgecast
+      - stackpath
+      - dns
+    domains:
+      - cloudflare.com
+      - cloudflareinsights.com
+      - cloudfront.net
+      - akamai.net
+      - akamaihd.net
+      - fastly.net
+      - gstatic.com
+      - googleusercontent.com
+      - edgecast.com
+      - stackpathcdn.com
+  - name: cloud services
+    keywords:
+      - amazonaws
+      - azure
+      - azureedge
+      - googleapis
+      - gcp
+      - digitalocean
+      - linode
+      - vultr
+      - heroku
+      - cloudfront
+      - firebase
+    domains:
+      - amazonaws.com
+      - azure.com
+      - azureedge.net
+      - googleapis.com
+      - digitalocean.com
+      - linode.com
+      - vultr.com
+      - heroku.com
+      - cloudfront.net
+      - firebaseio.com
+      - firebase.google.com
+  - name: shopping
+    keywords:
+      - amazon
+      - amazonaws
+      - ebay
+      - aliexpress
+      - alibaba
+      - shopify
+      - etsy
+      - walmart
+      - target
+      - bestbuy
+      - wayfair
+    domains:
+      - amazon.com
+      - amazonaws.com
+      - ebay.com
+      - aliexpress.com
+      - alibaba.com
+      - shopify.com
+      - etsy.com
+      - walmart.com
+      - target.com
+      - bestbuy.com
+      - wayfair.com
+  - name: gaming
+    keywords:
+      - steampowered
+      - steamcommunity
+      - steamstatic
+      - epicgames
+      - roblox
+      - riotgames
+      - battle
+      - blizzard
+      - ea
+      - ubisoft
+      - nintendo
+      - minecraft
+    domains:
+      - steampowered.com
+      - steamcommunity.com
+      - steamstatic.com
+      - epicgames.com
+      - roblox.com
+      - riotgames.com
+      - battle.net
+      - blizzard.com
+      - ea.com
+      - ubisoft.com
+      - nintendo.com
+      - minecraft.net
+  - name: news
+    keywords:
+      - bbc
+      - cnn
+      - reuters
+      - apnews
+      - nytimes
+      - guardian
+      - irna
+      - irib
+      - varzesh3
+      - isna
+      - mehrnews
+      - yjc
+      - tabnak
+      - hamshahri
+      - washingtonpost
+      - forbes
+      - bloomberg
+    domains:
+      - bbc.com
+      - cnn.com
+      - reuters.com
+      - apnews.com
+      - nytimes.com
+      - theguardian.com
+      - irna.ir
+      - irib.ir
+      - varzesh3.com
+      - isna.ir
+      - mehrnews.com
+      - yjc.ir
+      - tabnak.ir
+      - hamshahrionline.ir
+      - washingtonpost.com
+      - forbes.com
+      - bloomberg.com
+  - name: iranian services
+    keywords:
+      - digikala
+      - snapp
+      - snappfood
+      - tapsi
+      - divar
+      - torob
+      - namava
+      - filimo
+      - aparat
+      - robinhood
+      - emtiyaz
+      - sheypoor
+      - gap
+    domains:
+      - digikala.com
+      - snapp.ir
+      - snappfood.ir
+      - tapsi.ir
+      - divar.ir
+      - torob.com
+      - namava.ir
+      - filimo.ir
+      - aparat.com
+      - emtiyaz.ir
+      - sheypoor.com
+      - gap.im
+  - name: maps and transport
+    keywords:
+      - maps
+      - mapbox
+      - openstreetmap
+      - waze
+      - uber
+      - lyft
+      - booking
+      - airbnb
+      - tripadvisor
+    domains:
+      - googlemaps.com
+      - maps.google.com
+      - mapbox.com
+      - openstreetmap.org
+      - waze.com
+      - uber.com
+      - lyft.com
+      - booking.com
+      - airbnb.com
+      - tripadvisor.com
+  - name: productivity
+    keywords:
+      - office
+      - office365
+      - sharepoint
+      - onedrive
+      - dropbox
+      - box
+      - notion
+      - slack
+      - zoom
+      - teams
+      - drive
+      - docs
+      - calendar
+    domains:
+      - office.com
+      - office365.com
+      - sharepoint.com
+      - onedrive.live.com
+      - dropbox.com
+      - box.com
+      - notion.so
+      - slack.com
+      - zoom.us
+      - teams.microsoft.com
+      - drive.google.com
+      - docs.google.com
+      - calendar.google.com
+  - name: education
+    keywords:
+      - coursera
+      - udemy
+      - edx
+      - khanacademy
+      - canvas
+      - moodle
+      - scholar
+      - wikipedia
+    domains:
+      - coursera.org
+      - udemy.com
+      - edx.org
+      - khanacademy.org
+      - canvaslms.com
+      - moodle.org
+      - scholar.google.com
+      - wikipedia.org
+  - name: sports
+    keywords:
+      - espn
+      - nba
+      - nhl
+      - mlb
+      - nfl
+      - fifa
+      - uefa
+      - sofascore
+      - flashscore
+    domains:
+      - espn.com
+      - nba.com
+      - nhl.com
+      - mlb.com
+      - nfl.com
+      - fifa.com
+      - uefa.com
+      - sofascore.com
+      - flashscore.com
+  - name: weather
+    keywords:
+      - weather
+      - weatherapi
+      - weatherstack
+      - accuweather
+      - openweathermap
+    domains:
+      - weather.com
+      - weatherapi.com
+      - weatherstack.com
+      - accuweather.com
+      - openweathermap.org
+  - name: security
+    keywords:
+      - letsencrypt
+      - cloudflare
+      - safebrowsing
+      - virustotal
+      - malwarebytes
+      - 1password
+      - lastpass
+      - bitwarden
+    domains:
+      - letsencrypt.org
+      - cloudflare.com
+      - safebrowsing.google.com
+      - virustotal.com
+      - malwarebytes.com
+      - 1password.com
+      - lastpass.com
+      - bitwarden.com
+  - name: operating system updates
+    keywords:
+      - update
+      - updates
+      - windowsupdate
+      - apple
+      - googleapis
+      - gvt1
+      - playstation
+      - nintendo
+    domains:
+      - windowsupdate.microsoft.com
+      - update.microsoft.com
+      - itunes.apple.com
+      - appldnld.apple.com
+      - playstation.net
+      - nintendo.net
+ignoredLabels:
+  - com
+  - net
+  - org
+  - io
+  - ir
+  - co
+  - de
+  - uk
+  - fr
+  - jp
+  - cn
+  - au
+  - tech
+  - tv
+  - gg
+  - live
+  - me
+  - so
+  - site
+  - app
+  - dev
+  - online
+twoPartPublicSuffixes:
+  - co.uk
+  - org.uk
+  - ac.uk
+  - gov.uk
+  - com.au
+  - net.au
+  - org.au
+  - co.jp
+  - ne.jp
+  - or.jp
+  - ac.jp
+  - com.br
+  - com.cn
+  - com.de
+  - co.in
+  - co.nz
+  - co.za
+  - ac.ir
+  - co.ir
+  - gov.ir
+  - id.ir
+  - net.ir
+  - org.ir
+  - sch.ir

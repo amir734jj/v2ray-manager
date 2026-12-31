@@ -207,7 +207,7 @@ export async function createTrafficUsage(database, clock = Date.now) {
       return snapshot();
     },
     async remove(id) {
-      await update(current => {
+      return update(current => {
         if (!current || !Object.hasOwn(current.connections, id)) return undefined;
         const connections = { ...current.connections };
         delete connections[id];

@@ -1,4 +1,3 @@
-import { parentPort } from 'node:worker_threads';
 import lodash from 'lodash';
 import Table from 'cli-table3';
 
@@ -21,12 +20,12 @@ function table(headings, rows) {
   return output.toString();
 }
 
-parentPort.on('message', ({ groups, protocols, subscriptionCount, ipCount }) => {
+export function formatConnectionSnapshot({ groups, protocols, subscriptionCount, ipCount }) {
   const rows = lodash.sortBy(groups, ['subscription', 'ip']);
   const pendingRate = (group, value) => group.sampled === 0 ? 'collecting'
     : `${formatRate(value)}${group.sampled < group.tunnels ? ` (+${group.tunnels - group.sampled} pending)` : ''}`;
   const interval = protocols[0]?.intervalSeconds;
-  parentPort.postMessage([
+  return [
     `Gateway connection snapshot (sample: ${interval == null ? 'collecting' : `${interval.toFixed(2)}s`})`,
     `Connected: ${subscriptionCount} subscriptions | ${ipCount} client IPs | ${lodash.sumBy(rows, 'tunnels')} tunnels`,
     rows.length ? table(['Subscription', 'Client IP', 'Protocols', 'Tunnels', 'Upload', 'Download'],
@@ -39,5 +38,5 @@ parentPort.on('message', ({ groups, protocols, subscriptionCount, ipCount }) => 
       row.protocol, String(row.tunnels), formatRate(row.uploadBytesPerSecond), formatRate(row.downloadBytesPerSecond),
     ])),
     '',
-  ].join('\n'));
-});
+  ].join('\n');
+}

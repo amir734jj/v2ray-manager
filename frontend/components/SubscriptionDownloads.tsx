@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import QRCode from 'qrcode';
-import { api, errorMessage } from '../api.ts';
+import { api, errorMessage } from '..';
 
 function profileLabel(key) {
   const [protocol, transport, alpn, ...mode] = key.split('-');

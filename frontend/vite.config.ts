@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { readGatewayPort } from '../gateway/services/config.ts';
+import { readGatewayPort } from '../gateway/config';
 
 const gateway = `http://127.0.0.1:${readGatewayPort('GATEWAY_PORT')}`;
 

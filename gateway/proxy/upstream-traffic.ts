@@ -1,22 +1,30 @@
 import lodash from 'lodash';
-import { Worker } from 'node:worker_threads';
-import { createTrafficMeter } from '../services/traffic.ts';
-import { formatLogText } from '../services/logger.ts';
+import { createTrafficMeter, formatLogText } from '../services';
 
-export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic, transportTraffic }) {
+export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic, transportTraffic, formatSnapshot }) {
   const meters = new Map(lodash.map([...paths], path => [path, createTrafficMeter({ upstream: true })]));
-  let worker = null;
   let formatting = false;
   let pendingSnapshot = null;
   let lagging = false;
   let stopped = false;
 
-  function workerFailed(instance, error) {
-    if (worker !== instance) return;
-    worker = null;
-    formatting = false;
-    pendingSnapshot = null;
-    logger.error({ err: error }, 'Connection snapshot formatter failed; retrying on the next sample');
+  function formatted(snapshot) {
+    if (stopped) return;
+    formatting = true;
+    Promise.resolve().then(() => formatSnapshot(snapshot)).then(message => {
+      if (stopped) return;
+      formatting = false;
+      logger.info(message);
+      const next = pendingSnapshot;
+      pendingSnapshot = null;
+      if (next) formatted(next);
+      else lagging = false;
+    }, error => {
+      if (stopped) return;
+      formatting = false;
+      pendingSnapshot = null;
+      logger.error({ err: error }, 'Connection snapshot formatter failed; retrying on the next sample');
+    });
   }
 
   function format(snapshot) {
@@ -28,32 +36,7 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
       pendingSnapshot = snapshot;
       return;
     }
-    try {
-      if (!worker) {
-        const instance = new Worker(new URL('./traffic-snapshot-worker.ts', import.meta.url));
-        worker = instance;
-        instance.on('message', message => {
-          if (worker !== instance || stopped) return;
-          formatting = false;
-          logger.info(message);
-          const next = pendingSnapshot;
-          pendingSnapshot = null;
-          if (next) format(next);
-          else lagging = false;
-        });
-        instance.on('error', error => workerFailed(instance, error));
-        instance.on('exit', code => {
-          if (!stopped) workerFailed(instance, new Error(`Snapshot formatter exited with code ${code}`));
-        });
-        instance.unref();
-      }
-      formatting = true;
-      worker.postMessage(snapshot);
-    } catch (error) {
-      const instance = worker;
-      workerFailed(instance, error);
-      instance?.terminate().catch(err => logger.error({ err }, 'Snapshot formatter shutdown failed'));
-    }
+    formatted(snapshot);
   }
   const onRequest = (request, incomingRequest) => {
     const traffic = meters.get(incomingRequest.url);
@@ -123,8 +106,5 @@ export function logUpstreamTraffic(proxy, logger, paths, { tunnelSockets, wsConn
     clearInterval(timer);
     proxy.off('proxyReqWs', onRequest);
     pendingSnapshot = null;
-    const instance = worker;
-    worker = null;
-    return instance?.terminate().catch(err => logger.error({ err }, 'Snapshot formatter shutdown failed'));
   };
 }

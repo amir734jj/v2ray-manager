@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "exports": "./connections.ts",
+  "exports": "./index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

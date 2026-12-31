@@ -4,7 +4,7 @@ import lodash from 'lodash';
 import { fileURLToPath } from 'node:url';
 import { protocolPorts, protocols, grpcProtocolPorts, httpUpgradeProtocolPorts, xhttpProtocolPorts } from '@v2ray-manager/generator';
 
-const root = protobuf.loadSync(fileURLToPath(new URL('./v2ray-api.proto', import.meta.url)));
+const root = await protobuf.load(fileURLToPath(new URL('./v2ray-api.proto', import.meta.url)));
 const namespace = 'v2ray.core.app.proxyman.command';
 const type = name => root.lookupType(`${namespace}.${name}`);
 const encode = (name, value) => Buffer.from(type(name).encode(value).finish());

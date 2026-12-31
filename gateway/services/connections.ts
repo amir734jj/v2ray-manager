@@ -2,12 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
 import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createV2rayNgSubscriptionProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
-import { publicConnection } from '../database/postgres/tunnel-connections.ts';
-import { parseTunnelPath } from '../proxy/paths.ts';
-import { isIpLimitReached } from '../proxy/sockets.ts';
+import { BACKGROUND_WORKER_MESSAGE, publicConnection } from '../database';
+import { isIpLimitReached, parseTunnelPath } from '../proxy';
 import { createDestinationMonitor } from './destinations.ts';
-import { createDestinationSummary } from './destination-summary.ts';
-import { TRAFFIC_WORKER_MESSAGE } from '../database/sqlite/traffic-usage-messages.ts';
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
@@ -100,7 +97,7 @@ export function subscriptionContent(connection, host, client = '', grpcHost, tra
   return Buffer.from(lodash.map(subscriptionProfiles(connection, host, client, grpcHost, transportHosts), 'link').join('\n') + '\n').toString('base64');
 }
 
-export function createConnectionService({ connections, api, host, grpcHost, httpUpgradeHost, xhttpHost, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
+export function createConnectionService({ connections, api, host, grpcHost, httpUpgradeHost, xhttpHost, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, destinationSummary, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
   validateHost(host);
   if (grpcHost) validateHost(grpcHost);
   const transportHosts = lodash.pickBy({ httpupgrade: httpUpgradeHost, xhttp: xhttpHost });
@@ -109,7 +106,6 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   const transportCredentials = new Map(enabledTransports.map(transport => [transport, new Map()]));
   const transportErrors = new Map(enabledTransports.map(transport => [transport, new Set()]));
   const transportShadowsocksPrepared = new Set();
-  const destinationSummary = createDestinationSummary({ logger });
   let queue = Promise.resolve();
   let stopping = false;
   let timer;
@@ -142,9 +138,9 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     api, store: destinations, listIds: async () => lodash.map(await listRows(), 'id'), logger, onChange,
   });
   trafficUsage.subscribe(event => {
-    if (event.type === TRAFFIC_WORKER_MESSAGE.SAMPLE) {
+    if (event.type === BACKGROUND_WORKER_MESSAGE.SAMPLE) {
       applyStats(event.result);
-    } else if (event.type === TRAFFIC_WORKER_MESSAGE.FAILURE) {
+    } else if (event.type === BACKGROUND_WORKER_MESSAGE.FAILURE) {
       statsFailed(event.error, false, event.overflow);
     }
   });

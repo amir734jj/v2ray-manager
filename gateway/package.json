@@ -16,6 +16,7 @@
     "@v2ray-manager/generator": "1.0.0",
     "argon2": "^0.44.0",
     "cli-table3": "^0.6.5",
+    "comlink": "^4.4.2",
     "cookie": "^2.0.1",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
@@ -35,6 +36,7 @@
     "proxy-addr": "^2.0.8",
     "sequelize": "^6.37.7",
     "socket.io": "^4.8.1",
-    "sqlite3": "^6.0.1"
+    "sqlite3": "^6.0.1",
+    "yaml": "^2.9.1"
   }
 }

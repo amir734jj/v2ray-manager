@@ -1,13 +1,13 @@
 import { createServer } from 'node:http';
-import {
-  createGatewayLogger, startResourceRecording, stopResourceRecording, readGatewayPort,
-  attachRealtime, createIpDetails, gatewayEvents, createConnectionService,
-  createV2rayApi, tunnelActivitySnapshot, registerTransport,
-} from './services';
-import { createGatewayProxy } from './proxy';
 import { createGatewayApp } from './app.ts';
+import { readGatewayPort } from './config';
 import { createDatabase, createResourceHistory } from './database';
-import { discoverTrustedProxies } from './services/client-ip.ts';
+import { createGatewayProxy } from './proxy';
+import {
+  createGatewayLogger, startResourceRecording, stopResourceRecording,
+  attachRealtime, createIpDetails, gatewayEvents, createConnectionService,
+  createV2rayApi, tunnelActivitySnapshot, registerTransport, createDestinationSummary, discoverTrustedProxies,
+} from './services';
 import { protocolPorts } from '@v2ray-manager/generator';
 
 const logger = createGatewayLogger();
@@ -58,6 +58,7 @@ try {
   throw error;
 }
 startResourceRecording(resourceHistory, logger);
+const destinationSummary = createDestinationSummary({ logger, classify: resourceHistory.classify });
 let shuttingDown = false;
 let gatewayProxy;
 let proxyDiscovery;
@@ -83,6 +84,7 @@ try {
     logTraffic: true,
     tunnelDiagnostics: tunnelDiagnostics === 'true',
     onDiagnosticsChange: () => gatewayEvents.emit('status'),
+    formatConnectionSnapshot: resourceHistory.formatConnectionSnapshot,
   });
   tunnels = createConnectionService({
     connections,
@@ -98,6 +100,7 @@ try {
     trafficUsage: resourceHistory.trafficUsage,
     subscriptionActivity: resourceHistory.subscriptionActivity,
     destinations: resourceHistory.destinations,
+    destinationSummary,
     activitySnapshot: tunnelActivitySnapshot,
   });
   await tunnels.start();

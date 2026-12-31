@@ -39,9 +39,9 @@ There is no automatic browser redirect to the notice.
    future connections. Preserve access to the status page, management APIs,
    subscriptions, `/healthz`, and normal tunnel routing. Do not redirect
    unrelated requests or expose block status through credential-bearing URLs.
-5. Document the direct notice URL and its limitations in
-   [operations.md](./operations.md). Explain that the browser must reach the
-   gateway independently if the blocked proxy is its only network route, and
+5. Document the direct notice URL and its limitations. Explain that the
+   browser must reach the gateway independently if the blocked proxy is its
+   only network route, and
    that a shared or changed public IP can affect the result. Operators must
    expose the notice path through any external gateway access policy.
 

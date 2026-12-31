@@ -1,2 +1,2 @@
-export * from './postgres/index.ts';
-export * from './sqlite/index.ts';
+export * from './postgres';
+export * from './sqlite';

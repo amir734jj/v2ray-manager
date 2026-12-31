@@ -1,6 +1,7 @@
 import httpProxy from 'http-proxy-3';
 import lodash from 'lodash';
-import { parsePort } from '../services/config.ts';
+import { parsePort } from '../config';
+import { createTrafficMeter } from '../services';
 import { createGatewayHandler } from './gateway.ts';
 import { createTunnelHandler } from './tunnels.ts';
 import { activeTunnelIps, disconnectTunnelSockets } from './sockets.ts';
@@ -9,10 +10,9 @@ import { createTunnelDiagnostics } from './diagnostics.ts';
 import { createGrpcGateway } from './grpc.ts';
 import { createHttpUpgradeGateway } from './httpupgrade.ts';
 import { createXhttpGateway } from './xhttp.ts';
-import { createTrafficMeter } from '../services/traffic.ts';
 import { protocols } from '@v2ray-manager/generator';
 
-export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, trustCloudflareHeaders = 'auto', trustProxy, logTraffic = true, tunnelDiagnostics = false, onDiagnosticsChange }) {
+export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, trustCloudflareHeaders = 'auto', trustProxy, logTraffic = true, tunnelDiagnostics = false, onDiagnosticsChange, formatConnectionSnapshot }) {
   const routes = new Map(lodash.map(lodash.toPairs(ports), ([protocol, port]) => [
     `/${protocol}`, `http://${upstreamHost}:${parsePort(port, `/${protocol} upstream port`)}`,
   ]));
@@ -108,6 +108,7 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
       stopEventLoopDiagnostics = diagnostics.watchEventLoop();
       if (logTraffic) stopUpstreamTraffic = logUpstreamTraffic(proxy, logger, routes.keys(), {
         tunnelSockets, wsConnections, measurements, grpcTraffic, transportTraffic,
+        formatSnapshot: formatConnectionSnapshot,
       });
       server.on('upgrade', createTunnelHandler({
         tunnels, routes, blocklist, logger, sockets, tunnelSockets, wsConnections, proxy, trustCloudflareHeaders, trustProxy, diagnostics,

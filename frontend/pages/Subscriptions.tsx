@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage } from '../api.ts';
-import TrafficRate from '../components/TrafficRate.tsx';
-import SubscriptionDownloads from '../components/SubscriptionDownloads.tsx';
-import SubscriptionTrafficHistory from '../components/SubscriptionTrafficHistory.tsx';
-import { useResource } from '../useResource.ts';
+import { api, errorMessage, useResource } from '..';
+import { SubscriptionDownloads, SubscriptionTrafficHistory, TrafficRate } from '../components';
 
 function Timestamp({ value, empty }) {
   return value ? <time dateTime={value}>{new Date(value).toLocaleString()}</time> : empty;

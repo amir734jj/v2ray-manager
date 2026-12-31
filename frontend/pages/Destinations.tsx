@@ -1,8 +1,8 @@
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { clampChroma, converter, differenceCiede2000, formatHex } from 'culori';
-import { api, errorMessage } from '../api.ts';
-import Table from '../components/Table.tsx';
+import { api, errorMessage } from '..';
+import { Table } from '../components';
 
 const colorDistance = differenceCiede2000();
 const toRgb = converter('rgb');
