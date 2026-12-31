@@ -1,76 +1,68 @@
-import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import lodash from 'lodash';
-import { clampChroma, converter, differenceCiede2000, formatHex } from 'culori';
 import { COLLECTION_STATUS } from '@v2ray-manager/gateway/shared';
 import { api, errorMessage, formatDateTime } from '..';
 import { Table } from '../components';
 
-const colorDistance = differenceCiede2000();
-const toRgb = converter('rgb');
-const colorCandidates = lodash.flatMap([0.64, 0.75], (lightness) =>
-  lodash.times(24, (index) => ({
-    hue: index * 15,
-    color: toRgb(
-      clampChroma(
-        {
-          mode: 'oklch',
-          l: lightness,
-          c: 0.13,
-          h: index * 15,
-        },
-        'oklch',
-        'rgb',
-      ),
-    ),
-  })),
-);
-const categoryPalette = [];
+const OTHER_CATEGORY = 'other';
+const OTHER_COLOR = '#868e96';
+const TOP_CATEGORY_LIMIT = 4;
 
-function categoryColor(index: number | null) {
-  if (index === null) return '#78838d';
-  while (categoryPalette.length <= index && colorCandidates.length) {
-    let bestIndex = 0;
-    let bestDistance = -Infinity;
-    lodash.forEach(colorCandidates, (candidate, candidateIndex) => {
-      const distance = categoryPalette.length
-        ? lodash.min(lodash.map(categoryPalette, (color) => colorDistance(candidate.color, color)))
-        : -Math.abs(candidate.hue - 240);
-      if (distance > bestDistance) {
-        bestDistance = distance;
-        bestIndex = candidateIndex;
-      }
-    });
-    categoryPalette.push(lodash.pullAt(colorCandidates, bestIndex)[0].color);
-  }
-  if (index < categoryPalette.length) return formatHex(categoryPalette[index]);
-  return formatHex({
-    mode: 'hsl',
-    h: (index * 137.508) % 360,
-    s: 0.55,
-    l: 0.65,
-  });
-}
+// Fixed, visually distinct colours per category so a category keeps the same colour in every subscription.
+const CATEGORY_COLORS: Record<string, string> = {
+  'social media': '#82b5ef',
+  messaging: '#49e9b8',
+  video: '#e66e6a',
+  'music and audio': '#ffba81',
+  gaming: '#a780e6',
+  news: '#e8c944',
+  search: '#80d8fe',
+  email: '#00a7d8',
+  shopping: '#da6ea8',
+  productivity: '#808ef3',
+  'software and development': '#3aaca8',
+  'cdn and infrastructure': '#e1773b',
+  'cloud services': '#c7c2ff',
+  advertising: '#a29e00',
+  'analytics and telemetry': '#ce8700',
+  finance: '#71a970',
+  'iranian services': '#f8a9ff',
+  'maps and transport': '#8ae48a',
+  education: '#cfac64',
+  sports: '#00b388',
+  weather: '#bed95f',
+  security: '#e99a85',
+  'operating system updates': '#00e5f5',
+  'device services': '#b7b669',
+  'ai services': '#ffb3bb',
+};
 
 type DestinationCategory = {
   name: string;
   count: number;
   percentage: number;
-  colorIndex: number | null;
 };
 
 type DestinationSummary = {
   subscriptionId: string;
   subscriptionName: string;
   domainCount: number;
-  retentionHours: number;
-  sentence: string;
   categories?: DestinationCategory[];
 };
 
 type SortMode = 'top' | 'domains' | 'name';
 
-const OTHER_CATEGORY = 'other';
+function categoryColor(name: string): string {
+  if (name === OTHER_CATEGORY) return OTHER_COLOR;
+  const known = CATEGORY_COLORS[name];
+  if (known) return known;
+  const hue = lodash.reduce(
+    name,
+    (total: number, character: string): number => (total * 31 + character.charCodeAt(0)) % 360,
+    0,
+  );
+  return `hsl(${hue} 65% 68%)`;
+}
 
 function categoryLabel(name: string): string {
   if (name === OTHER_CATEGORY) return 'Other / unclassified';
@@ -130,13 +122,63 @@ function combinedTopCategories(summaries: DestinationSummary[]): DestinationCate
     }));
 }
 
-function CategorySwatch({ index }: { index: number | null }) {
+function CategorySwatch({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      class="d-inline-block rounded me-1"
-      style={{ width: '0.75rem', height: '0.75rem', verticalAlign: '-0.1rem', background: categoryColor(index) }}
+      class="d-inline-block rounded-circle me-1"
+      style={{ width: '0.7rem', height: '0.7rem', verticalAlign: '0.02em', background: categoryColor(name) }}
     />
+  );
+}
+
+function CategoryBarList({ summary }: { summary: DestinationSummary }) {
+  const [showAll, setShowAll] = useState(false);
+  const categories = orderedCategories(summary);
+  const top = categories[0] ?? null;
+  const visible = showAll ? categories : categories.slice(0, TOP_CATEGORY_LIMIT);
+  return (
+    <>
+      <ul class="list-unstyled d-grid gap-2 mb-0" aria-label={`Category breakdown for ${summary.subscriptionName}`}>
+        {lodash.map(visible, (category) => (
+          <li key={category.name}>
+            <div class="d-flex justify-content-between align-items-baseline gap-2 small mb-1">
+              <span class={`text-break${category === top ? ' fw-semibold' : ''}`}>
+                <CategorySwatch name={category.name} />
+                {categoryLabel(category.name)}
+              </span>
+              <span class="font-monospace text-body-secondary flex-shrink-0">
+                {category.percentage}%{' '}
+                <span class="text-body-tertiary">
+                  · {category.count} {category.count === 1 ? 'domain' : 'domains'}
+                </span>
+              </span>
+            </div>
+            <div class="progress" role="presentation" style={{ height: '0.4rem' }}>
+              <div
+                class="progress-bar"
+                role="progressbar"
+                aria-label={`${categoryLabel(category.name)}: ${category.percentage}%`}
+                aria-valuenow={category.percentage}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                style={{ width: `${Math.max(category.percentage, 1)}%`, backgroundColor: categoryColor(category.name) }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {categories.length > TOP_CATEGORY_LIMIT && (
+        <button
+          type="button"
+          class="btn btn-sm btn-link px-0 mt-2"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((value) => !value)}
+        >
+          {showAll ? `Show top ${TOP_CATEGORY_LIMIT} categories` : `Show all ${categories.length} categories`}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -153,7 +195,7 @@ function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; s
           <span class="text-body-secondary">All subscriptions combined (top categories):</span>
           {lodash.map(overall, (category) => (
             <span class="d-inline-flex align-items-center border rounded-pill px-2 py-1" key={category.name}>
-              <CategorySwatch index={category.colorIndex} />
+              <CategorySwatch name={category.name} />
               <span class={category.name === OTHER_CATEGORY ? 'text-body-secondary' : undefined}>
                 {categoryLabel(category.name)}
               </span>
@@ -170,7 +212,7 @@ function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; s
             const topNamed = lodash.find(categories, (category) => category.name !== OTHER_CATEGORY) ?? null;
             return (
               <li class="list-group-item p-3" key={summary.subscriptionId}>
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                   <div>
                     <h3 class="h6 mb-1 text-break">{summary.subscriptionName}</h3>
                     {top ? (
@@ -196,49 +238,7 @@ function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; s
                     {summary.domainCount} {summary.domainCount === 1 ? 'domain' : 'domains'}
                   </span>
                 </div>
-                {categories.length > 0 && (
-                  <>
-                    <div
-                      class="d-flex overflow-hidden rounded mt-2 mb-2"
-                      style={{ height: '1.5rem' }}
-                      role="img"
-                      aria-label={`${summary.subscriptionName}: ${lodash.join(
-                        lodash.map(
-                          categories,
-                          (category) =>
-                            `${categoryLabel(category.name)} ${category.count} domains (${category.percentage}%)`,
-                        ),
-                        ', ',
-                      )}`}
-                    >
-                      {lodash.map(categories, (category) => (
-                        <div
-                          key={category.name}
-                          title={`${categoryLabel(category.name)}: ${category.count} domains (${category.percentage}%)`}
-                          style={{ flex: `${category.count} 1 0%`, background: categoryColor(category.colorIndex) }}
-                        />
-                      ))}
-                    </div>
-                    <ul
-                      class="list-unstyled d-flex flex-wrap gap-2 small mb-0"
-                      aria-label={`Category breakdown for ${summary.subscriptionName}`}
-                    >
-                      {lodash.map(categories, (category) => (
-                        <li
-                          key={category.name}
-                          class={category === top ? 'fw-semibold' : undefined}
-                          title={`${category.count} ${category.count === 1 ? 'domain' : 'domains'}`}
-                        >
-                          <CategorySwatch index={category.colorIndex} />
-                          <span class={category.name === OTHER_CATEGORY ? 'text-body-secondary' : undefined}>
-                            {categoryLabel(category.name)}
-                          </span>{' '}
-                          <span class="font-monospace text-body-secondary">{category.percentage}%</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
+                {categories.length > 0 && <CategoryBarList summary={summary} />}
               </li>
             );
           })}
@@ -324,7 +324,6 @@ function DestinationList() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [retentionHours, setRetentionHours] = useState(null);
-  const [summariesOpen, setSummariesOpen] = useState(false);
   const [domainsOpen, setDomainsOpen] = useState(false);
   const [sort, setSort] = useState<SortMode>('top');
 
@@ -439,7 +438,8 @@ function DestinationList() {
                   <p class="small text-body-secondary mb-0">
                     Category mix of each subscription&apos;s unique domains
                     {retentionHours !== null ? ` in the last ${retentionHours} hours` : ''}, largest category first.
-                    This describes domain patterns, not exact usage or intent.
+                    Shows the top 4 categories; expand a subscription to see all. This describes domain patterns, not
+                    exact usage or intent.
                   </p>
                 </div>
                 <div class="d-flex align-items-center gap-2">
@@ -459,54 +459,6 @@ function DestinationList() {
                 </div>
               </div>
               <CategoryUsage summaries={data.destinationSummaries} sort={sort} />
-            </section>
-          )}
-          {data.destinationSummaries?.length > 0 && (
-            <section class="mb-5" aria-label="Subscription activity summaries">
-              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                <h2 class="h5 mb-0">Activity summaries</h2>
-                <button
-                  type="button"
-                  class="btn btn-outline-secondary"
-                  aria-expanded={summariesOpen}
-                  aria-controls="destination-summaries"
-                  onClick={() => setSummariesOpen((value) => !value)}
-                >
-                  {summariesOpen ? 'Hide activity summaries' : 'Show activity summaries'}
-                </button>
-              </div>
-              <div id="destination-summaries" hidden={!summariesOpen}>
-                {summariesOpen && (
-                  <>
-                    <p class="small text-body-secondary">
-                      Classified locally from observed domains in the retained period. This describes domain patterns,
-                      not exact usage or guaranteed intent.
-                    </p>
-                    <div class="d-grid gap-2">
-                      {lodash.map(data.destinationSummaries, (summary) => (
-                        <div class="border rounded p-3" key={summary.subscriptionId}>
-                          <div class="fw-semibold text-break">{summary.subscriptionName}</div>
-                          <p class="mb-1">{summary.sentence}</p>
-                          {summary.categories?.length > 0 && (
-                            <p class="small text-body-secondary mb-0">
-                              {lodash.map(
-                                lodash.take(summary.categories, 4),
-                                (category: { name: string; percentage: number }, index) => (
-                                  <Fragment key={category.name}>
-                                    {index > 0 && ' | '}
-                                    {category.name} <span class="font-monospace">{category.percentage}%</span>
-                                  </Fragment>
-                                ),
-                              )}{' '}
-                              —{summary.domainCount} domains in {summary.retentionHours} hours
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
             </section>
           )}
           <section class="mb-3" aria-label="Observed domains">
