@@ -26,3 +26,31 @@ input[type='number'],
 .active-clients-table {
   min-width: 80rem;
 }
+
+.category-matrix-value {
+  min-width: 4.5rem;
+}
+
+.category-matrix th[scope='row'] {
+  min-width: 8.5rem;
+}
+
+@media (max-width: 575.98px) {
+  .category-matrix-value {
+    min-width: 3.25rem;
+  }
+
+  /* Wide enough for subscription names to wrap at word boundaries, not mid-word. */
+  .category-matrix th[scope='col'] {
+    min-width: 5.5rem;
+  }
+
+  /* Keep the category name visible while swiping across subscription columns. */
+  .category-matrix th[scope='row'] {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--bs-body-bg);
+    box-shadow: 1px 0 0 var(--bs-border-color);
+  }
+}

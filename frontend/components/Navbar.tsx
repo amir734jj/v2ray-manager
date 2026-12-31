@@ -55,7 +55,7 @@ export default function Navbar({ user, pathname, onLogout }: NavbarProps) {
           <BrandMark />
           Gateway Manager
         </Link>
-        <ul class="nav nav-pills flex-nowrap overflow-auto gap-1 order-3 order-md-2 me-md-auto mb-0">
+        <ul class="nav nav-pills flex-wrap gap-1 order-3 order-md-2 me-md-auto mb-0">
           {lodash.map(links, (link) => (
             <li class="nav-item" key={link.href}>
               <Link

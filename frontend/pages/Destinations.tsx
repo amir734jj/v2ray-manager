@@ -8,6 +8,7 @@ const OTHER_CATEGORY = 'other';
 const OTHER_COLOR = '#868e96';
 const TOP_CATEGORY_LIMIT = 4;
 const MATRIX_ROW_LIMIT = 8;
+const MATRIX_COLUMN_LIMIT = 5;
 
 // Fixed, visually distinct colours per category so a category keeps the same colour in every subscription.
 const CATEGORY_COLORS: Record<string, string> = {
@@ -193,7 +194,7 @@ function CategoryBarList({ summary }: { summary: DestinationSummary }) {
 
 function MatrixPercentage({ category }: { category: DestinationCategory }) {
   return (
-    <div class="d-inline-block text-end" style={{ minWidth: '4.5rem' }}>
+    <div class="category-matrix-value d-inline-block text-end">
       <span class="font-monospace small">{category.percentage}%</span>
       <div class="progress mt-1" role="presentation" style={{ height: '0.3rem' }}>
         <div
@@ -210,9 +211,27 @@ function MatrixPercentage({ category }: { category: DestinationCategory }) {
   );
 }
 
+function defaultMatrixColumns(summaries: DestinationSummary[]): string[] {
+  return lodash
+    .orderBy(
+      summaries,
+      ['domainCount', (summary: DestinationSummary): string => summary.subscriptionName.toLowerCase()],
+      ['desc', 'asc'],
+    )
+    .slice(0, MATRIX_COLUMN_LIMIT)
+    .map((summary) => summary.subscriptionId);
+}
+
 function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; sort: SortMode }) {
   const [showAll, setShowAll] = useState(false);
-  const columns = sortSummaries(summaries, sort);
+  const [selectedIds, setSelectedIds] = useState<string[] | null>(null);
+  const ordered = sortSummaries(summaries, sort);
+  const defaults = defaultMatrixColumns(summaries);
+  const chosen = (selectedIds ?? defaults).filter((id) =>
+    lodash.some(summaries, (summary) => summary.subscriptionId === id),
+  );
+  const activeIds = new Set(selectedIds?.length && !chosen.length ? defaults : chosen);
+  const columns = lodash.filter(ordered, (summary) => activeIds.has(summary.subscriptionId));
   const overall = combinedCategories(summaries);
   const rows = showAll ? overall : overall.slice(0, MATRIX_ROW_LIMIT);
   const perColumn = lodash.map(
@@ -222,16 +241,48 @@ function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; 
         lodash.map(summary.categories ?? [], (category) => [category.name, category]),
       ),
   );
+  function toggle(summaryId: string) {
+    setSelectedIds((previous) => {
+      const base = previous ?? defaults;
+      return lodash.includes(base, summaryId) ? lodash.without(base, summaryId) : [...base, summaryId];
+    });
+  }
+  function showDefaults() {
+    setSelectedIds(null);
+  }
   return (
     <div class="card shadow-sm mb-3">
       <div class="card-body">
         <h3 class="h6 mb-1">Compare across subscriptions</h3>
         <p class="small text-body-secondary mb-3">
           Each column is that subscription&apos;s own share of domains in a category, so reading a row across shows who
-          leans on it. The last column combines all subscriptions.
+          leans on it. The last column combines all subscriptions. Pick which subscriptions to compare below.
         </p>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0" aria-label="Category share by subscription">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3" role="group" aria-label="Subscriptions to compare">
+          <span class="small text-body-secondary">Compare:</span>
+          {lodash.map(ordered, (summary) => {
+            const selected = activeIds.has(summary.subscriptionId);
+            return (
+              <button
+                type="button"
+                key={summary.subscriptionId}
+                class={`btn btn-sm rounded-pill text-break ${selected ? 'btn-primary' : 'btn-outline-secondary'}`}
+                aria-pressed={selected}
+                onClick={() => toggle(summary.subscriptionId)}
+              >
+                {summary.subscriptionName}
+              </button>
+            );
+          })}
+          {selectedIds !== null && (
+            <button type="button" class="btn btn-sm btn-link px-0" onClick={showDefaults}>
+              {summaries.length > MATRIX_COLUMN_LIMIT ? `Reset to top ${MATRIX_COLUMN_LIMIT}` : 'Show all'}
+            </button>
+          )}
+        </div>
+        <p class="small text-body-secondary d-sm-none mb-2">Swipe the table sideways to see the rest of the columns.</p>
+        <div class="table-responsive" tabIndex={0} role="region" aria-label="Category share by subscription">
+          <table class="table table-sm align-middle mb-0 category-matrix" aria-label="Category share by subscription">
             <thead>
               <tr>
                 <th scope="col">Category</th>
@@ -246,31 +297,39 @@ function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; 
               </tr>
             </thead>
             <tbody>
-              {lodash.map(rows, (category) => (
-                <tr key={category.name}>
-                  <th scope="row" class="fw-normal text-break">
-                    <CategorySwatch name={category.name} />
-                    {categoryLabel(category.name)}
-                  </th>
-                  {lodash.map(columns, (summary, index) => {
-                    const match = perColumn[index].get(category.name);
-                    return (
-                      <td class="text-end" key={summary.subscriptionId}>
-                        {match ? (
-                          <MatrixPercentage category={match} />
-                        ) : (
-                          <span class="text-body-tertiary" aria-label="None">
-                            –
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td class="text-end">
-                    <MatrixPercentage category={category} />
+              {columns.length ? (
+                lodash.map(rows, (category) => (
+                  <tr key={category.name}>
+                    <th scope="row" class="fw-normal text-break">
+                      <CategorySwatch name={category.name} />
+                      {categoryLabel(category.name)}
+                    </th>
+                    {lodash.map(columns, (summary, index) => {
+                      const match = perColumn[index].get(category.name);
+                      return (
+                        <td class="text-end" key={summary.subscriptionId}>
+                          {match ? (
+                            <MatrixPercentage category={match} />
+                          ) : (
+                            <span class="text-body-tertiary" aria-label="None">
+                              –
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td class="text-end">
+                      <MatrixPercentage category={category} />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={2} class="text-center text-body-secondary py-3">
+                    No subscriptions selected. Pick one or more above to compare them.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
