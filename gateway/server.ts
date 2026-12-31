@@ -6,7 +6,7 @@ import { readGatewayPort } from './config';
 import { loadGatewayEnv } from './schema';
 import { createDatabase, createResourceHistory } from './database';
 import { createGatewayProxy, type GatewayProxy } from './proxy';
-import type { ConnectionService, ResourceHistory } from './shared';
+import type { ConnectionService, ResourceHistory } from './types';
 import { GATEWAY_EVENT, PROTOCOL, TRANSPORT } from './shared';
 import {
   createGatewayLogger,

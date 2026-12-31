@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import createError from 'http-errors';
 import { gatewayEvents, sameOrigin } from '../services';
-import type { Auth, BlocklistControls } from '../shared';
+import type { Auth, BlocklistControls } from '../types';
 import { GATEWAY_EVENT } from '../shared';
 
 type BlocklistError = Error & { status?: number };

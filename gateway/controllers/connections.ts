@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import createError from 'http-errors';
 import { connectionsSnapshot, sameOrigin } from '../services';
-import type { Auth, ConnectionService } from '../shared';
+import type { Auth, ConnectionService } from '../types';
 
 export function createConnectionsController({ tunnels, auth }: { tunnels: ConnectionService | undefined; auth: Auth }) {
   const router = express.Router({ strict: true, caseSensitive: true });

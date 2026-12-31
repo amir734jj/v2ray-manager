@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import { activateAccount, gatewayEvents, sameOrigin, usersSnapshot } from '../services';
-import type { Accounts, Auth } from '../shared';
+import type { Accounts, Auth } from '../types';
 import { GATEWAY_EVENT } from '../shared';
 
 export function createUsersController({ accounts, auth }: { accounts: Accounts; auth: Auth }) {

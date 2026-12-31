@@ -10,7 +10,7 @@ import {
   SESSION_SECONDS,
   gatewayEvents,
 } from '../services';
-import type { Accounts, Auth } from '../shared';
+import type { Accounts, Auth } from '../types';
 import { GATEWAY_EVENT } from '../shared';
 
 export function createAuthController({

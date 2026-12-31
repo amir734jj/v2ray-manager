@@ -3,7 +3,7 @@ import lodash from 'lodash';
 import createError from 'http-errors';
 import { getResourceRecordingError } from '../services';
 import { RESOURCE_RANGE } from '../shared';
-import type { Auth, ResourceHistory } from '../shared';
+import type { Auth, ResourceHistory } from '../types';
 
 export function createResourceHistoryController({
   resourceHistory,

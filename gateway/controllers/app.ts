@@ -17,7 +17,7 @@ import type {
   GatewayDiagnostics,
   IpDetails,
   ResourceHistory,
-} from '../shared';
+} from '../types';
 
 export type FrontendControllerOptions = {
   blocklist: BlocklistControls;

@@ -8,7 +8,7 @@ import { parsePort } from '../config';
 import { createTrafficMeter, protocols } from '../services';
 import type { TrustProxy, TrafficMeter, TrafficMeasurement } from '../services';
 import type { ConnectionSnapshotPayload } from '../database';
-import type { Blocklist } from '../shared';
+import type { Blocklist } from '../types';
 import { CLOSE_REASON, TRANSPORT } from '../shared';
 import {
   createGatewayHandler,

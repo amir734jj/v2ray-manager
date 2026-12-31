@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import { statusSnapshot } from '../services';
-import type { Auth, BlocklistControls, GatewayDiagnostics, IpDetails } from '../shared';
+import type { Auth, BlocklistControls, GatewayDiagnostics, IpDetails } from '../types';
 
 export function createStatusController({
   blocklist,

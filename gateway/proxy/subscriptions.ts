@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import createError from 'http-errors';
-import type { ConnectionService } from '../shared';
+import type { ConnectionService } from '../types';
 
 export function createSubscriptionsRouter({ tunnels }: { tunnels: ConnectionService | undefined }) {
   const router = express.Router({ strict: true, caseSensitive: true });

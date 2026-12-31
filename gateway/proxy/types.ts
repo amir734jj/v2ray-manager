@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import type { ConnectionService } from '../shared';
+import type { ConnectionService } from '../types';
 import type { TrustProxy, TrafficMeter, TrafficMeasurement } from '../services';
 
 import type { TrackedConnectionDiagnostics, TunnelDiagnostics } from './index.ts';

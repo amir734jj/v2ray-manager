@@ -3,7 +3,7 @@ import lodash from 'lodash';
 import { createFrontendController, type FrontendControllerOptions } from './controllers';
 import { createSubscriptionsRouter } from './proxy';
 import { createErrorHandler } from './services';
-import type { GatewayLogger } from './shared';
+import type { GatewayLogger } from './types';
 
 const statusHeaders = {
   'cache-control': 'no-store',
