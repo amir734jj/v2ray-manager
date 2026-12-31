@@ -5,11 +5,12 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const PROXY_PROTOCOLS = new Set(['vless', 'vmess', 'trojan', 'shadowsocks']);
@@ -132,7 +133,8 @@ async function selectSubscription(connections, query, interactive) {
     if (!interactive) throw new Error(`Choose a subscription with --subscription <name|id>. Available:\n${listing}`);
     const prompt = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      console.log(`Subscriptions:\n${listing}`);
+      const numbered = connections.map((connection, index) => `  ${index + 1}. ${describeConnection(connection)}`);
+      console.log(`Subscriptions:\n${numbered.join('\n')}`);
       const index = Number((await prompt.question('Select a subscription: ')).trim()) - 1;
       if (!Number.isInteger(index) || index < 0 || index >= connections.length) throw new Error('Invalid selection');
       return connections[index];
@@ -202,13 +204,25 @@ function canConnect(port) {
 async function waitForPort(port, child, logs) {
   const deadline = Date.now() + 15000;
   for (;;) {
-    if (child.exitCode !== null) {
+    if (child.spawnError) throw child.spawnError;
+    if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`xray exited with code ${child.exitCode}: ${logs().trim() || 'no output'}`);
     }
     if (await canConnect(port)) return;
     if (Date.now() > deadline) throw new Error(`xray did not listen on 127.0.0.1:${port}: ${logs().trim()}`);
     await delay(50);
   }
+}
+
+async function availablePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  return port;
 }
 
 function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
@@ -254,15 +268,18 @@ function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
 }
 
 async function stopProcess(child) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null || child.spawnError) return;
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill();
-  await Promise.race([exited, delay(3000)]);
-  if (child.exitCode === null) child.kill('SIGKILL');
+  await Promise.race([exited, delay(3000, undefined, { ref: false })]);
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
 }
 
 async function testCombination({ key, config, port, options, workDir }) {
   if (!config) return { key, ok: false, status: null, ms: null, error: 'gateway returned no client config' };
+  if (await canConnect(port)) {
+    return { key, ok: false, status: null, ms: null, error: `local SOCKS port ${port} is already in use` };
+  }
   const configFile = join(workDir, `${key}.json`);
   const bodyFile = join(workDir, `${key}.body`);
   try {
@@ -273,6 +290,9 @@ async function testCombination({ key, config, port, options, workDir }) {
   const child = spawn(options.xray, ['run', '-config', configFile], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
+  });
+  child.once('error', (error) => {
+    child.spawnError = error;
   });
   let logs = '';
   const capture = (chunk) => {
@@ -302,7 +322,9 @@ async function runPool(items, limit, worker) {
       results[index] = await worker(items[index], index);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  const settled = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, run));
+  const failure = settled.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
   return results;
 }
 
@@ -314,7 +336,51 @@ function xrayVersion(xray) {
         'Pass --xray <path> / XRAY_BINARY, or run through Docker: docker compose run --rm client-test ...',
     );
   }
+  if (result.status !== 0) throw new Error(`Xray version check failed: ${(result.stderr || '').trim()}`);
   return (result.stdout || result.stderr).split(/\r?\n/)[0].trim();
+}
+
+export async function runSubscriptionTest({ configs, profiles }, overrides = {}) {
+  const options = {
+    ...overrides,
+    target: overrides.target ?? DEFAULT_TARGET,
+    timeout: overrides.timeout ?? 15,
+    concurrency: overrides.concurrency ?? 4,
+    xray: overrides.xray ?? process.env.XRAY_BINARY ?? 'xray',
+  };
+  const keys = combinationKeys(profiles);
+  if (!keys.length) throw new Error('The gateway returned no connection combinations for this subscription');
+  const version = xrayVersion(options.xray);
+  const workDir = await mkdtemp(join(tmpdir(), 'v2ray-client-test-'));
+  const ports = new Set();
+  try {
+    const results = await runPool(keys, options.concurrency, async (key, index) => {
+      let port = options.basePort === undefined ? await availablePort() : options.basePort + index;
+      while (options.basePort === undefined && ports.has(port)) port = await availablePort();
+      ports.add(port);
+      try {
+        return await testCombination({
+          key,
+          config: configs[key],
+          port,
+          options,
+          workDir,
+        });
+      } finally {
+        ports.delete(port);
+      }
+    });
+    return {
+      testedAt: new Date().toISOString(),
+      target: options.target,
+      client: version,
+      passed: results.filter((result) => result.ok).length,
+      total: results.length,
+      results: results.map((result) => ({ ...result, label: describeKey(result.key) })),
+    };
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
 }
 
 function printResults(results) {
@@ -343,65 +409,37 @@ async function main() {
     return 0;
   }
   const subscription = await selectSubscription(connections, options.subscription, Boolean(process.stdin.isTTY));
-  const version = xrayVersion(options.xray);
   const { configs = {}, profiles = [] } = await apiJson(
     gateway,
     `/api/connections/${encodeURIComponent(subscription.id)}/profiles`,
     cookie,
   );
-  const keys = combinationKeys(profiles);
-  if (!keys.length) throw new Error('The gateway returned no connection combinations for this subscription');
   console.log(`Gateway:      ${gateway}`);
   console.log(`Subscription: ${subscription.name} (${subscription.id})`);
   console.log(`Target:       ${options.target}`);
-  console.log(`Client:       ${version}`);
-  console.log(`Combinations: ${keys.length}\n`);
-  const workDir = await mkdtemp(join(tmpdir(), 'v2ray-client-test-'));
-  try {
-    const results = await runPool(keys, options.concurrency, (key, index) =>
-      testCombination({
-        key,
-        config: configs[key],
-        port: options.basePort + index,
-        options,
-        workDir,
-      }),
+  const report = await runSubscriptionTest({ configs, profiles }, options);
+  console.log(`Client:       ${report.client}`);
+  console.log(`Combinations: ${report.total}\n`);
+  printResults(report.results);
+  console.log(`\n${report.passed}/${report.total} combinations passed.`);
+  if (options.report) {
+    await writeFile(
+      options.report,
+      `${JSON.stringify({ ...report, gateway, subscription: { id: subscription.id, name: subscription.name } }, null, 2)}\n`,
     );
-    printResults(results);
-    const passed = results.filter((result) => result.ok).length;
-    console.log(`\n${passed}/${results.length} combinations passed.`);
-    if (options.report) {
-      await writeFile(
-        options.report,
-        `${JSON.stringify(
-          {
-            testedAt: new Date().toISOString(),
-            gateway,
-            subscription: { id: subscription.id, name: subscription.name },
-            target: options.target,
-            client: version,
-            passed,
-            total: results.length,
-            results: results.map((result) => ({ ...result, label: describeKey(result.key) })),
-          },
-          null,
-          2,
-        )}\n`,
-      );
-      console.log(`Report written to ${options.report}`);
-    }
-    return passed === results.length ? 0 : 1;
-  } finally {
-    await rm(workDir, { recursive: true, force: true });
+    console.log(`Report written to ${options.report}`);
   }
+  return report.passed === report.total ? 0 : 1;
 }
 
-main().then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error) => {
-    console.error(`Error: ${error.message}`);
-    process.exitCode = 2;
-  },
-);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.error(`Error: ${error.message}`);
+      process.exitCode = 2;
+    },
+  );
+}

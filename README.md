@@ -29,6 +29,14 @@ tunnel paths, `/subscriptions/` and `/socket.io/` from caching and challenges.
 The first account registered at `/register` becomes the administrator. Create
 a subscription, then import its URL into your client.
 
+Administrators can use **Test subscription** on a subscription card to test
+each generated profile through Xray from the gateway server. Results reflect
+the gateway's network, not the user's device. Only one test runs at a time.
+The test uses `https://www.gstatic.com/generate_204` by default; set
+`TEST_TARGET` on the `subscription-tester` service to change it. Results are
+kept in memory until the gateway restarts. Tests generate real tunnel traffic
+and may be affected by subscription IP limits.
+
 Don't publish V2Ray's internal ports, and keep the `gateway-metrics` volume
 between deploys.
 
@@ -45,3 +53,6 @@ bun --smol gateway/server.ts
 ```
 
 Run `npm run dev` in another terminal for the frontend dev server.
+For local development, start `node client-test/server.mjs` alongside the
+gateway to enable UI testing. The tester requires `curl` and Xray-core 26.11.9
+on its PATH (or set `XRAY_BINARY` to the Xray executable).

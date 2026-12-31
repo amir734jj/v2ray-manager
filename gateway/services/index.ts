@@ -13,5 +13,6 @@ export * from './logger.ts';
 export * from './realtime.ts';
 export * from './resources.ts';
 export * from './snapshot-cache.ts';
+export * from './subscription-test.ts';
 export * from './traffic.ts';
 export * from './status.ts';

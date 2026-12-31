@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
+import { isAxiosError } from 'axios';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { COLLECTION_STATUS, CONNECTION_ACTION, DESTINATION_SUMMARY_STATUS } from '@v2ray-manager/gateway/shared';
+import {
+  COLLECTION_STATUS,
+  CONNECTION_ACTION,
+  DESTINATION_SUMMARY_STATUS,
+  SYNC_STATUS,
+  type SubscriptionTestJob,
+} from '@v2ray-manager/gateway/shared';
 import { api, errorMessage, formatDateTime, useResource } from '..';
 import { SubscriptionDownloads, SubscriptionTrafficHistory, TrafficRate } from '../components';
 
@@ -113,6 +120,130 @@ function TrafficHistoryPanel({ connection }) {
       <div id={`traffic-history-${connection.id}`} hidden={!open}>
         {open && <SubscriptionTrafficHistory connectionId={connection.id} name={connection.name} />}
       </div>
+    </div>
+  );
+}
+
+function SubscriptionTest({
+  connection,
+}: {
+  connection: { id: string; enabled: boolean; syncStatus: string };
+}) {
+  const [job, setJob] = useState<SubscriptionTestJob | null>(null);
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api
+      .get<SubscriptionTestJob>(`/api/connections/${connection.id}/test`)
+      .then(
+        ({ data }) => {
+          if (active) setJob(data);
+        },
+        (failure: unknown) => {
+          if (active && (!isAxiosError(failure) || failure.response?.status !== 404)) setError(errorMessage(failure));
+        },
+      )
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [connection.id]);
+
+  useEffect(() => {
+    if (job?.status !== 'running') return undefined;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const { data } = await api.get<SubscriptionTestJob>(`/api/connections/${connection.id}/test`);
+        if (active) {
+          setError('');
+          setJob(data);
+        }
+      } catch (failure: unknown) {
+        if (active) {
+          if (isAxiosError(failure) && failure.response?.status === 404) {
+            setJob(null);
+            setError('The test result is no longer available. Start a new test.');
+          } else {
+            setError(errorMessage(failure));
+            setJob((current) => (current ? { ...current } : null));
+          }
+        }
+      }
+    }, 2000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [connection.id, job]);
+
+  async function start() {
+    setStarting(true);
+    setError('');
+    setJob(null);
+    try {
+      const { data } = await api.post<SubscriptionTestJob>(`/api/connections/${connection.id}/test`);
+      setJob(data);
+    } catch (failure: unknown) {
+      setError(errorMessage(failure));
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  return (
+    <div class="mt-3">
+      <button
+        type="button"
+        class="btn btn-outline-primary"
+        onClick={start}
+        disabled={
+          loading ||
+          starting ||
+          job?.status === 'running' ||
+          !connection.enabled ||
+          connection.syncStatus !== SYNC_STATUS.APPLIED
+        }
+      >
+        {starting || job?.status === 'running' ? 'Testing subscription...' : 'Test subscription'}
+      </button>
+      <p class="small text-body-secondary mt-2 mb-0">
+        Tests each profile from the gateway server; results may differ on your device or network.
+        {(!connection.enabled || connection.syncStatus !== SYNC_STATUS.APPLIED) &&
+          ' Enable and synchronize this subscription before testing.'}
+      </p>
+      {job?.status === 'running' && <p role="status">Testing connection profiles. This may take several minutes.</p>}
+      {(error || job?.status === 'error') && (
+        <div class="alert alert-danger mt-2" role="alert">
+          Subscription test: {error || job?.error}
+        </div>
+      )}
+      {job?.status === 'complete' && job.report && (
+        <div class="mt-2" role="status">
+          <p>
+            {job.report.passed}/{job.report.total} profiles passed. Tested <Timestamp value={job.report.testedAt} />.
+          </p>
+          <p class="small text-body-secondary text-break">Target: {job.report.target}</p>
+          <ul class="list-unstyled mb-0">
+            {job.report.results.map((result) => (
+              <li key={result.key} class="text-break">
+                <strong class={result.ok ? 'text-success' : 'text-danger'}>{result.ok ? 'PASS' : 'FAIL'}</strong>
+                {' '}
+                {result.label}
+                {result.status !== null && ` — HTTP ${result.status}`}
+                {result.ms !== null && `, ${result.ms} ms`}
+                {result.error && ` — ${result.error}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -406,6 +537,7 @@ function SubscriptionList() {
                   </div>
                 </dl>
                 <TrafficHistoryPanel connection={connection} />
+                <SubscriptionTest connection={connection} />
                 <div class="mt-3">
                   <h3 class="h6">Connected IPs</h3>
                   {connection.connectedIps.length ? (
