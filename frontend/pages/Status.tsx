@@ -1,4 +1,4 @@
-import { Fragment } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Link } from 'preact-router/match';
 import lodash from 'lodash';
@@ -15,7 +15,13 @@ import {
   TunnelDiagnostics,
 } from '../components';
 
-function StatCard({ label, children, className = 'col-12 col-sm-4' }) {
+type StatCardProps = {
+  label: string;
+  children: ComponentChildren;
+  className?: string;
+};
+
+function StatCard({ label, children, className = 'col-12 col-sm-4' }: StatCardProps) {
   return (
     <div class={className}>
       <div class="card h-100 shadow-sm">
@@ -27,6 +33,8 @@ function StatCard({ label, children, className = 'col-12 col-sm-4' }) {
     </div>
   );
 }
+
+StatCard.defaultProps = { className: 'col-12 col-sm-4' };
 
 function Counters({ rows, countries = false }) {
   const visibleRows = lodash.orderBy(

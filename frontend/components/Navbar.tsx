@@ -1,6 +1,16 @@
 import lodash from 'lodash';
 import { Link } from 'preact-router/match';
 
+type NavbarUser = { username: string; admin: boolean };
+
+type NavbarLink = { href: string; label: string; active: boolean };
+
+type NavbarProps = {
+  user: NavbarUser | null;
+  pathname: string;
+  onLogout: () => void;
+};
+
 function BrandMark() {
   return (
     <svg
@@ -20,8 +30,8 @@ function BrandMark() {
   );
 }
 
-export default function Navbar({ user, pathname, onLogout }) {
-  const links = user
+export default function Navbar({ user, pathname, onLogout }: NavbarProps) {
+  const links: NavbarLink[] = user
     ? [
         { href: '/', label: 'Status', active: pathname === '/' || pathname === '/status' },
         { href: '/blocked-ips', label: 'Blocked IPs', active: pathname === '/blocked-ips' },

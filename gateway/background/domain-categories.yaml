@@ -14,18 +14,31 @@ categories:
       - reddit
       - linkedin
       - pinterest
+      - twimg
+      - fbsbx
+      - pinimg
+      - redditstatic
+      - bsky
     domains:
       - facebook.com
       - fbcdn.net
+      - facebook.net
+      - fbsbx.com
       - instagram.com
       - cdninstagram.com
       - twitter.com
       - x.com
+      - twimg.com
       - tiktok.com
       - snapchat.com
+      - sc-cdn.net
       - reddit.com
+      - redditstatic.com
       - linkedin.com
       - pinterest.com
+      - pinimg.com
+      - bsky.app
+      - linktr.ee
   - name: video
     keywords:
       - googlevideo
@@ -40,6 +53,7 @@ categories:
       - hulu
       - disney
       - primevideo
+      - byteplusvod
     domains:
       - googlevideo.com
       - gvt1.com
@@ -47,12 +61,14 @@ categories:
       - ggpht.com
       - youtube.com
       - youtu.be
+      - youtubei.googleapis.com
       - netflix.com
       - twitch.tv
       - vimeo.com
       - hulu.com
       - disneyplus.com
       - primevideo.com
+      - byteplusvod.com
   - name: music and audio
     keywords:
       - spotify
@@ -63,6 +79,8 @@ categories:
       - tidal
       - podcast
       - audible
+      - castbox
+      - acast
     domains:
       - spotify.com
       - spotifycdn.com
@@ -74,6 +92,8 @@ categories:
       - deezer.com
       - tidal.com
       - audible.com
+      - castbox.fm
+      - acast.com
   - name: messaging
     keywords:
       - whatsapp
@@ -81,14 +101,20 @@ categories:
       - discord
       - messenger
       - signal
+      - skype
+      - imo
     domains:
       - whatsapp.com
       - whatsapp.net
       - telegram.org
+      - telesco.pe
       - discord.com
       - discord.gg
       - messenger.com
       - signal.org
+      - skype.com
+      - imo.im
+      - imoim.net
   - name: email
     keywords:
       - gmail
@@ -102,6 +128,7 @@ categories:
       - gmail.com
       - outlook.com
       - hotmail.com
+      - mail.ru
       - proton.me
       - protonmail.com
       - yahoo.com
@@ -109,7 +136,6 @@ categories:
   - name: search
     keywords:
       - google
-      - googleapis
       - bing
       - msn
       - duckduckgo
@@ -121,7 +147,6 @@ categories:
     domains:
       - google.com
       - google.de
-      - googleapis.com
       - bing.com
       - msn.com
       - duckduckgo.com
@@ -137,6 +162,22 @@ categories:
       - googleadservices
       - adservice
       - ads
+      - yektanet
+      - mediaad
+      - adtrafficquality
+      - intrack
+      - rqmob
+      - tiktokpangle
+      - applovin
+      - appier
+      - appnext
+      - vungle
+      - inmobi
+      - amazon-adsystem
+      - bidease
+      - startapp
+      - adexo
+      - mosspf
     domains:
       - mopub.com
       - doubleclick.net
@@ -145,6 +186,27 @@ categories:
       - googletagmanager.com
       - googletagservices.com
       - ads.twitter.com
+      - ad.mail.ru
+      - yektanet.com
+      - yektanet.ir
+      - mediaad.org
+      - adtrafficquality.google
+      - intrack.ir
+      - rqmob.com
+      - tiktokpangle-b.us
+      - tiktokpangle.us
+      - applovin.com
+      - appier.net
+      - appiersig.com
+      - appnext.com
+      - vungle.com
+      - inmobi.com
+      - amazon-adsystem.com
+      - bidease.com
+      - startappservice.com
+      - adexo.ir
+      - mosspf.net
+      - app-ads-services.com
   - name: analytics and telemetry
     keywords:
       - analytics
@@ -156,9 +218,21 @@ categories:
       - amplitude
       - hotjar
       - clarity
+      - appsflyer
+      - appmetrica
+      - webengage
+      - posthog
+      - bugsnag
+      - crashlytics
+      - gvt2
+      - gvt3
+      - urbanairship
+      - metrix
+      - logsanalytics
+      - measurementlab
+      - exp-tas
     domains:
       - google-analytics.com
-      - googletagmanager.com
       - sentry.io
       - datadoghq.com
       - segment.io
@@ -167,6 +241,23 @@ categories:
       - amplitude.com
       - hotjar.com
       - clarity.ms
+      - gvt2.com
+      - gvt3.com
+      - appsflyersdk.com
+      - app-measurement.com
+      - app-analytics-services.com
+      - app-analytics-services-att.com
+      - webengage.com
+      - posthog.com
+      - bugsnag.com
+      - crashlytics.com
+      - appmetrica.yandex.net
+      - yandex.net
+      - urbanairship.com
+      - logsanalytics.net
+      - metrix.ir
+      - measurement-lab.org
+      - exp-tas.com
   - name: finance
     keywords:
       - bourse-trader
@@ -183,7 +274,10 @@ categories:
       - sepehr
       - tejarat
       - snapp-pay
-      - snapp
+      - tgju
+      - wallex
+      - trustwallet
+      - goldprice
     domains:
       - bourse-trader.ir
       - tradingview.com
@@ -197,6 +291,10 @@ categories:
       - bankmellat.ir
       - bmi.ir
       - sep.ir
+      - tgju.org
+      - wallex.ir
+      - trustwallet.com
+      - goldprice.org
   - name: software and development
     keywords:
       - github
@@ -208,9 +306,9 @@ categories:
       - jetbrains
       - visualstudio
       - microsoft
-      - azure
-      - azureedge
       - vscode
+      - python
+      - ghcr
     domains:
       - github.com
       - githubusercontent.com
@@ -218,66 +316,93 @@ categories:
       - bitbucket.org
       - npmjs.org
       - docker.com
+      - docker.io
       - stackoverflow.com
       - jetbrains.com
       - visualstudio.com
       - vscode.dev
       - microsoft.com
-      - azure.com
+      - microsoftonline.com
+      - microsoftapp.net
+      - appcenter.ms
+      - sfx.ms
+      - python.org
+      - ghcr.io
+      - revenuecat.com
+      - wshareit.com
   - name: cdn and infrastructure
     keywords:
       - cloudflare
       - cloudflareinsights
+      - cloudflare-dns
+      - cloudflare-ech
       - cloudfront
       - akamai
       - akamaihd
       - fastly
+      - fastly-edge
       - gstatic
-      - amazonaws
-      - akamai
+      - edgesuite
+      - awsglobalaccelerator
       - edgecast
       - stackpath
       - dns
+      - quad9
+      - ntp
     domains:
       - cloudflare.com
       - cloudflareinsights.com
+      - cloudflare-dns.com
+      - cloudflare-ech.com
       - cloudfront.net
       - akamai.net
       - akamaihd.net
       - fastly.net
+      - fastly-edge.com
       - gstatic.com
       - googleusercontent.com
       - edgecast.com
       - stackpathcdn.com
+      - edgesuite.net
+      - awsglobalaccelerator.com
+      - jsdelivr.net
+      - unpkg.com
+      - quad9.net
+      - ntp.org
+      - ip.sb
+      - ip-api.com
+      - dns.google
+      - one.one.one.one
+      - ampproject.net
   - name: cloud services
     keywords:
       - amazonaws
       - azure
       - azureedge
+      - azurefd
       - googleapis
       - gcp
       - digitalocean
       - linode
       - vultr
       - heroku
-      - cloudfront
       - firebase
     domains:
       - amazonaws.com
       - azure.com
       - azureedge.net
+      - azurefd.net
       - googleapis.com
       - digitalocean.com
       - linode.com
       - vultr.com
       - heroku.com
-      - cloudfront.net
       - firebaseio.com
       - firebase.google.com
+      - usercontent.goog
   - name: shopping
     keywords:
       - amazon
-      - amazonaws
       - ebay
       - aliexpress
       - alibaba
@@ -289,7 +414,6 @@ categories:
       - wayfair
     domains:
       - amazon.com
-      - amazonaws.com
       - ebay.com
       - aliexpress.com
       - alibaba.com
@@ -312,7 +436,8 @@ categories:
       - ea
       - ubisoft
       - nintendo
-      - minecraft
+      - xbox
+      - xboxlive
     domains:
       - steampowered.com
       - steamcommunity.com
@@ -325,6 +450,8 @@ categories:
       - ea.com
       - ubisoft.com
       - nintendo.com
+      - xbox.com
+      - xboxlive.com
       - minecraft.net
   - name: news
     keywords:
@@ -345,6 +472,8 @@ categories:
       - washingtonpost
       - forbes
       - bloomberg
+      - namnak
+      - skynewsarabia
     domains:
       - bbc.com
       - cnn.com
@@ -363,6 +492,8 @@ categories:
       - washingtonpost.com
       - forbes.com
       - bloomberg.com
+      - namnak.com
+      - skynewsarabia.com
   - name: iranian services
     keywords:
       - digikala
@@ -378,19 +509,47 @@ categories:
       - emtiyaz
       - sheypoor
       - gap
+      - bale
+      - eitaa
+      - cafebazaar
+      - tap30
+      - delgarm
+      - musicdel
+      - behtarino
+      - yasikid
+      - baadesaba
+      - farirteb
+      - najva
+      - divarcdn
     domains:
       - digikala.com
       - snapp.ir
+      - snapp.market
       - snappfood.ir
       - tapsi.ir
       - divar.ir
+      - divar.cloud
+      - divarcdn.com
       - torob.com
       - namava.ir
       - filimo.ir
+      - filimo.com
       - aparat.com
       - emtiyaz.ir
       - sheypoor.com
       - gap.im
+      - ble.ir
+      - eitaa.ir
+      - bale.ai
+      - cafebazaar.ir
+      - tap30.services
+      - delgarm.com
+      - musicdel.ir
+      - behtarino.com
+      - yasikid.ir
+      - baadesaba.ir
+      - farirteb.com
+      - najva.com
   - name: maps and transport
     keywords:
       - maps
@@ -428,6 +587,8 @@ categories:
       - drive
       - docs
       - calendar
+      - acrobat
+      - adobe
     domains:
       - office.com
       - office365.com
@@ -442,6 +603,8 @@ categories:
       - drive.google.com
       - docs.google.com
       - calendar.google.com
+      - acrobat.com
+      - adobe.io
   - name: education
     keywords:
       - coursera
@@ -452,6 +615,9 @@ categories:
       - moodle
       - scholar
       - wikipedia
+      - duolingo
+      - seedlang
+      - fastdic
     domains:
       - coursera.org
       - udemy.com
@@ -461,6 +627,11 @@ categories:
       - moodle.org
       - scholar.google.com
       - wikipedia.org
+      - duolingo.com
+      - seedlang.com
+      - unc.edu
+      - nih.gov
+      - fastdic.com
   - name: sports
     keywords:
       - espn
@@ -495,35 +666,39 @@ categories:
       - weatherstack.com
       - accuweather.com
       - openweathermap.org
+      - samsungweather.com
   - name: security
     keywords:
       - letsencrypt
-      - cloudflare
       - safebrowsing
       - virustotal
       - malwarebytes
       - 1password
       - lastpass
       - bitwarden
+      - mcafee
+      - avast
+      - onetrust
+      - certum
     domains:
       - letsencrypt.org
-      - cloudflare.com
       - safebrowsing.google.com
+      - safebrowsing.googleapis.com
       - virustotal.com
       - malwarebytes.com
       - 1password.com
       - lastpass.com
       - bitwarden.com
+      - mcafee.com
+      - avast.com
+      - onetrust.com
+      - certum.pl
   - name: operating system updates
     keywords:
       - update
       - updates
       - windowsupdate
-      - apple
-      - googleapis
-      - gvt1
       - playstation
-      - nintendo
     domains:
       - windowsupdate.microsoft.com
       - update.microsoft.com
@@ -531,6 +706,44 @@ categories:
       - appldnld.apple.com
       - playstation.net
       - nintendo.net
+  - name: device services
+    keywords:
+      - samsung
+      - bixby
+      - galaxy
+      - oneui
+      - apple
+      - iphone
+      - ipad
+    domains:
+      - samsung.com
+      - samsungapps.com
+      - samsungcloud.com
+      - samsungdm.com
+      - samsungosp.com
+      - samsungmobile.com
+      - samsunghealth.com
+      - samsungconsent.com
+      - samsung-gamelauncher.com
+      - samsungpositioning.com
+      - bixbyllm.com
+      - sbixby.com
+      - ospserver.net
+      - apple.com
+      - cdn-apple.com
+      - mzstatic.com
+  - name: ai services
+    keywords:
+      - openai
+      - chatgpt
+      - claude
+      - anthropic
+      - perplexity
+    domains:
+      - openai.com
+      - chatgpt.com
+      - oaistatic.com
+      - oaiusercontent.com
 ignoredLabels:
   - com
   - net
@@ -554,6 +767,36 @@ ignoredLabels:
   - app
   - dev
   - online
+  - ms
+  - us
+  - fm
+  - ai
+  - edu
+  - ee
+  - gov
+  - google
+  - goog
+  - apple
+  - services
+  - cloud
+  - xyz
+  - works
+  - ru
+  - top
+  - pl
+  - click
+  - info
+  - sb
+  - im
+  - market
+  - my
+  - one
+  - club
+  - republican
+  - pe
+  - sh
+  - chat
+  - mobi
 twoPartPublicSuffixes:
   - co.uk
   - org.uk

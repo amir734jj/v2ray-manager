@@ -53,12 +53,15 @@ export async function createDestinationClassifier() {
   );
 
   function exactCategory(domain: string): string | null {
+    let best: { category: string; length: number } | null = null;
     for (const category of categories) {
       for (const suffix of category.domains) {
-        if (domain === suffix || domain.endsWith(`.${suffix}`)) return category.name;
+        if ((domain === suffix || domain.endsWith(`.${suffix}`)) && (!best || suffix.length > best.length)) {
+          best = { category: category.name, length: suffix.length };
+        }
       }
     }
-    return null;
+    return best?.category ?? null;
   }
 
   function registrableDomain(domain: string): string {
@@ -81,7 +84,7 @@ export async function createDestinationClassifier() {
 
   function classify(domain: string): { category: string; service: string } {
     const root = registrableDomain(domain);
-    const exact = exactCategory(root) ?? exactCategory(domain);
+    const exact = exactCategory(domain);
     if (exact) return { category: exact, service: root };
 
     const labels = lodash.filter(domain.split(/[^a-z0-9]+/), (label) => label && !ignoredLabelSet.has(label));

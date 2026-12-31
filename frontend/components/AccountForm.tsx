@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks';
+import type { JSX } from 'preact';
 import { Link } from 'preact-router/match';
 import { api, errorMessage } from '..';
 
-function submitLabel(busy, registering) {
+function submitLabel(busy: boolean, registering: boolean): string {
   if (busy) return 'Please wait...';
   return registering ? 'Register' : 'Log in';
 }
@@ -17,7 +18,7 @@ export default function AccountForm({ registering, onSuccess, notice }: AccountF
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function submit(event) {
+  async function submit(event: JSX.TargetedSubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const body = Object.fromEntries(new FormData(event.currentTarget));
     setBusy(true);
