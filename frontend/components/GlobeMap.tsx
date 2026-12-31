@@ -1,22 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import createGlobe, { type COBEOptions, type Globe, type Marker } from 'cobe';
+import { geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
+import { feature, mesh } from 'topojson-client';
+import type { Topology } from 'topojson-specification';
 import lodash from 'lodash';
+import countriesTopology from 'world-atlas/countries-110m.json';
 import { IP_DETAILS_STATUS } from '@v2ray-manager/gateway/shared';
 
-const ROTATION_SPEED = 0.0025;
-const MIN_THETA = -1.2;
-const MAX_THETA = 1.2;
-const DEFAULT_PHI = -1.8;
-const DEFAULT_THETA = 0.3;
+const VIEW_SIZE = 400;
+const HALF_VIEW = VIEW_SIZE / 2;
+const BASE_SCALE = VIEW_SIZE * 0.42;
+const ROTATION_DEGREES_PER_TICK = 0.25;
+const ROTATION_TICK_MS = 33;
+const MIN_LATITUDE = -80;
+const MAX_LATITUDE = 80;
 const MIN_ZOOM = 1;
-const MAX_ZOOM = 4;
-const ZOOM_STEP = 1.35;
-const FIT_MARGIN = 0.9;
+const MAX_ZOOM = 6;
+const ZOOM_STEP = 1.5;
+const FIT_MARGIN = 1.25;
 const FIT_COVERAGE = 0.9;
-const MIN_FIT_CAP_RADIUS = 0.35;
+const MIN_FIT_CAP_RADIUS = 0.17;
 const MAX_FIT_CAP_RADIUS = Math.PI / 2 - 0.1;
-const MAP_SAMPLES_AT_1X = 16000;
+const DEFAULT_LONGITUDE = 10;
+const DEFAULT_LATITUDE = 25;
+const LABEL_ZOOM_THRESHOLD = 1.8;
+
+const topology = countriesTopology as unknown as Topology;
+const land = feature(topology, topology.objects.countries);
+const borders = mesh(topology, topology.objects.countries, (a, b) => a !== b);
+const graticule = geoGraticule10();
 
 type ClientGroupLocation = {
   status: string;
@@ -39,6 +51,7 @@ type Place = {
   key: string;
   location: [number, number];
   label: string;
+  shortLabel: string;
   countryCode: string | null | undefined;
   active: number;
   ips: number;
@@ -46,28 +59,42 @@ type Place = {
 
 type PlacesSummary = {
   places: Place[];
-  markers: Marker[];
   activeSockets: number;
   unlocatedSockets: number;
+};
+
+type ViewState = {
+  longitude: number;
+  latitude: number;
+  zoom: number;
+};
+
+type ProjectedMarker = {
+  place: Place;
+  x: number;
+  y: number;
 };
 
 type GlobeMapProps = {
   clientGroups?: ClientGroup[];
 };
 
-// cobe's phi rotates around the vertical axis; this value brings a longitude to the front of the globe.
-function phiForLongitude(longitude: number): number {
-  return -Math.PI / 2 - (longitude * Math.PI) / 180;
+function hasCoordinates(details: ClientGroupLocation | null | undefined): details is LocatedDetails {
+  return (
+    details?.status === IP_DETAILS_STATUS.READY &&
+    typeof details.latitude === 'number' &&
+    Number.isFinite(details.latitude) &&
+    typeof details.longitude === 'number' &&
+    Number.isFinite(details.longitude)
+  );
 }
 
-// cobe's theta tilts the globe; this value brings a latitude to the vertical centre.
-function thetaForLatitude(latitude: number): number {
-  return lodash.clamp((latitude * Math.PI) / 180, MIN_THETA, MAX_THETA);
+function locationLabel(details: ClientGroupLocation): string {
+  return lodash.join(lodash.compact([details.city, details.region, details.country]), ', ') || 'Unknown location';
 }
 
-// More samples keep the land dots fine-grained as the globe zooms in.
-function mapSamplesFor(zoom: number): number {
-  return Math.round(MAP_SAMPLES_AT_1X * zoom * zoom);
+function shortLocationLabel(details: ClientGroupLocation): string {
+  return details.city || details.region || details.country || 'Unknown';
 }
 
 function angularDistance(from: [number, number], to: [number, number]): number {
@@ -79,8 +106,8 @@ function angularDistance(from: [number, number], to: [number, number]): number {
   return 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-// Zooms just enough to fit the locations covering most active sockets around the largest cluster. Outliers that
-// account for less than the remaining share stay off-screen so a dominant region can be shown in detail.
+// Zooms to fit the locations covering most active sockets around the largest cluster. Small outliers stay off-screen
+// so a dominant region (for example Iran) is shown in detail.
 function fitZoomFor(places: Place[]): number {
   const hub = places[0];
   if (!hub) return MIN_ZOOM;
@@ -98,21 +125,37 @@ function fitZoomFor(places: Place[]): number {
   return lodash.clamp(1 / Math.sin(capRadius), MIN_ZOOM, MAX_ZOOM);
 }
 
-function hasCoordinates(details: ClientGroupLocation | null | undefined): details is LocatedDetails {
-  return (
-    details?.status === IP_DETAILS_STATUS.READY &&
-    typeof details.latitude === 'number' &&
-    Number.isFinite(details.latitude) &&
-    typeof details.longitude === 'number' &&
-    Number.isFinite(details.longitude)
-  );
+function normalizeLongitude(longitude: number): number {
+  return ((((longitude + 180) % 360) + 360) % 360) - 180;
 }
 
-function locationLabel(details: ClientGroupLocation): string {
-  return lodash.join(lodash.compact([details.city, details.region, details.country]), ', ') || 'Unknown location';
+function initialView(places: Place[]): ViewState {
+  const hub = places[0];
+  if (!hub) return { longitude: DEFAULT_LONGITUDE, latitude: DEFAULT_LATITUDE, zoom: MIN_ZOOM };
+  return {
+    longitude: hub.location[1],
+    latitude: lodash.clamp(hub.location[0], MIN_LATITUDE, MAX_LATITUDE),
+    zoom: fitZoomFor(places),
+  };
 }
 
-function collectPlaces(clientGroups: ClientGroup[], zoom: number): PlacesSummary {
+function markerRadius(active: number): number {
+  return lodash.clamp(4 + Math.log10(active + 1) * 3.5, 4, 11);
+}
+
+// Place labels outward from the centre so nearby markers collide less often.
+function markerLabelTransform(x: number, y: number): string {
+  const dx = x - HALF_VIEW;
+  const dy = y - HALF_VIEW;
+  if (Math.hypot(dx, dy) < 24) return 'translate(-50%, calc(-100% - 11px))';
+  const angle = Math.atan2(dy, dx);
+  if (angle >= -Math.PI / 4 && angle < Math.PI / 4) return 'translate(11px, -50%)';
+  if (angle >= Math.PI / 4 && angle < (3 * Math.PI) / 4) return 'translate(-50%, 11px)';
+  if (angle >= (-3 * Math.PI) / 4 && angle < -Math.PI / 4) return 'translate(-50%, calc(-100% - 11px))';
+  return 'translate(calc(-100% - 11px), -50%)';
+}
+
+function collectPlaces(clientGroups: ClientGroup[]): PlacesSummary {
   const places = new Map<string, Place>();
   let activeSockets = 0;
   let locatedSockets = 0;
@@ -126,6 +169,7 @@ function collectPlaces(clientGroups: ClientGroup[], zoom: number): PlacesSummary
         key,
         location: [details.latitude, details.longitude],
         label: locationLabel(details),
+        shortLabel: shortLocationLabel(details),
         countryCode: details.countryCode,
         active: 0,
         ips: 0,
@@ -138,11 +182,6 @@ function collectPlaces(clientGroups: ClientGroup[], zoom: number): PlacesSummary
   const sorted: Place[] = lodash.orderBy(Array.from(places.values()), ['active', 'label'], ['desc', 'asc']);
   return {
     places: sorted,
-    // cobe draws markers in zoomed globe space, so divide by zoom to keep their on-screen size stable.
-    markers: lodash.map(sorted, (place: Place): Marker => ({
-      location: place.location,
-      size: lodash.clamp(0.045 + Math.log10(place.active + 1) * 0.035, 0.045, 0.11) / zoom,
-    })),
     activeSockets,
     unlocatedSockets: Math.max(0, activeSockets - locatedSockets),
   };
@@ -150,161 +189,88 @@ function collectPlaces(clientGroups: ClientGroup[], zoom: number): PlacesSummary
 
 export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
   const wrapper = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const globe = useRef<Globe | null>(null);
-  const phi = useRef<number>(DEFAULT_PHI);
-  const theta = useRef<number>(DEFAULT_THETA);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const markersRef = useRef<Marker[]>([]);
+  const drag = useRef<{ x: number; y: number; longitude: number; latitude: number } | null>(null);
+  const viewRef = useRef<ViewState>({ longitude: DEFAULT_LONGITUDE, latitude: DEFAULT_LATITUDE, zoom: MIN_ZOOM });
   const oriented = useRef<boolean>(false);
-  const lastView = useRef<{ phi: number; theta: number }>({ phi: NaN, theta: NaN });
-  const reducedMotion = useRef<boolean>(false);
-  const zoomRef = useRef<number>(MIN_ZOOM);
-  const [zoom, setZoom] = useState<number>(MIN_ZOOM);
-  const [available, setAvailable] = useState<boolean>(true);
-  const { places, markers, activeSockets, unlocatedSockets } = useMemo<PlacesSummary>(
-    () => collectPlaces(clientGroups, zoom),
-    [clientGroups, zoom],
+  const { places, activeSockets, unlocatedSockets } = useMemo<PlacesSummary>(
+    () => collectPlaces(clientGroups),
+    [clientGroups],
   );
+  const [view, setView] = useState<ViewState>(() => initialView(places));
 
-  const applyRotation = useCallback((force = false): void => {
-    const instance = globe.current;
-    if (!instance) return;
-    const last = lastView.current;
-    if (!force && last.phi === phi.current && last.theta === theta.current) return;
-    lastView.current = { phi: phi.current, theta: theta.current };
-    instance.update({ phi: phi.current, theta: theta.current });
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  useEffect(() => {
+    if (oriented.current || !places.length) return;
+    oriented.current = true;
+    setView(initialView(places));
+  }, [places]);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    let frame = 0;
+    let last = 0;
+    function tick(now: number): void {
+      frame = requestAnimationFrame(tick);
+      if (now - last < ROTATION_TICK_MS) return;
+      last = now;
+      if (drag.current) return;
+      // Keep a zoomed-in regional view steady; only the full-globe view spins on its own.
+      setView((previous) =>
+        previous.zoom <= MIN_ZOOM + 0.01
+          ? { ...previous, longitude: normalizeLongitude(previous.longitude + ROTATION_DEGREES_PER_TICK) }
+          : previous,
+      );
+    }
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const zoomTo = useCallback((value: number): void => {
-    const next = lodash.clamp(value, MIN_ZOOM, MAX_ZOOM);
-    zoomRef.current = next;
-    setZoom(next);
-    if (globe.current) globe.current.update({ scale: next, mapSamples: mapSamplesFor(next) });
+    setView((previous) => ({ ...previous, zoom: lodash.clamp(value, MIN_ZOOM, MAX_ZOOM) }));
   }, []);
 
   useEffect(() => {
-    markersRef.current = markers;
-    if (!oriented.current && places.length) {
-      phi.current = phiForLongitude(places[0].location[1]);
-      theta.current = thetaForLatitude(places[0].location[0]);
-      oriented.current = true;
-      lastView.current = { phi: NaN, theta: NaN };
-      zoomTo(fitZoomFor(places));
-      applyRotation();
-    }
-    if (globe.current) globe.current.update({ markers });
-  }, [markers, places, applyRotation, zoomTo]);
-
-  useEffect(() => {
     const element = wrapper.current;
-    const surface = canvas.current;
-    if (!element || !surface) return undefined;
-    reducedMotion.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let size = 0;
-    let frame = 0;
-
-    function destroy(): void {
-      if (frame) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-      }
-      if (globe.current) {
-        globe.current.destroy();
-        globe.current = null;
-      }
-      lastView.current = { phi: NaN, theta: NaN };
-    }
-
-    function animate(): void {
-      if (!globe.current) return;
-      // Keep a zoomed-in regional view steady; only the full-globe view spins on its own.
-      if (!drag.current && zoomRef.current <= MIN_ZOOM + 0.01) phi.current += ROTATION_SPEED;
-      applyRotation();
-      frame = requestAnimationFrame(animate);
-    }
-
-    function create(width: number): void {
-      try {
-        const options: COBEOptions = {
-          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          width,
-          height: width,
-          phi: phi.current,
-          theta: theta.current,
-          dark: 1,
-          diffuse: 1.2,
-          scale: zoomRef.current,
-          mapSamples: mapSamplesFor(zoomRef.current),
-          mapBrightness: 4,
-          baseColor: [0.34, 0.41, 0.55],
-          markerColor: [0.43, 0.66, 1],
-          glowColor: [0.2, 0.24, 0.3],
-          markers: markersRef.current,
-        };
-        globe.current = createGlobe(surface, options);
-        lastView.current = { phi: phi.current, theta: theta.current };
-        setAvailable(true);
-        // cobe v2 does not run its documented onRender callback, so the rotation loop lives here.
-        if (!reducedMotion.current) frame = requestAnimationFrame(animate);
-      } catch {
-        globe.current = null;
-        setAvailable(false);
-      }
-    }
-
+    if (!element) return undefined;
     function onWheel(event: WheelEvent): void {
       event.preventDefault();
-      zoomTo(zoomRef.current * Math.exp(-event.deltaY * 0.0015));
+      zoomTo(viewRef.current.zoom * Math.exp(-event.deltaY * 0.0015));
     }
-
-    const observer = new ResizeObserver((entries: ResizeObserverEntry[]): void => {
-      const width = Math.floor(entries[0].contentRect.width);
-      if (width <= 0) {
-        size = 0;
-        destroy();
-        return;
-      }
-      if (width === size && globe.current) return;
-      size = width;
-      if (globe.current) globe.current.update({ width, height: width });
-      else create(width);
-    });
-    observer.observe(element);
     element.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      element.removeEventListener('wheel', onWheel);
-      observer.disconnect();
-      destroy();
-    };
-  }, [applyRotation, zoomTo]);
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [zoomTo]);
 
   function focusPlace(place: Place): void {
-    phi.current = phiForLongitude(place.location[1]);
-    theta.current = thetaForLatitude(place.location[0]);
-    lastView.current = { phi: NaN, theta: NaN };
-    applyRotation();
+    setView((previous) => ({
+      ...previous,
+      longitude: place.location[1],
+      latitude: lodash.clamp(place.location[0], MIN_LATITUDE, MAX_LATITUDE),
+    }));
   }
 
   function fitUsers(): void {
-    if (!places.length) return;
-    focusPlace(places[0]);
-    zoomTo(fitZoomFor(places));
+    if (places.length) setView(initialView(places));
   }
 
   function pointerDown(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
-    drag.current = { x: event.clientX, y: event.clientY };
+    drag.current = { x: event.clientX, y: event.clientY, longitude: view.longitude, latitude: view.latitude };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
-    if (!drag.current) return;
-    const movementX = event.clientX - drag.current.x;
-    const movementY = event.clientY - drag.current.y;
-    drag.current = { x: event.clientX, y: event.clientY };
-    phi.current += movementX * 0.006;
-    theta.current = lodash.clamp(theta.current + movementY * 0.004, MIN_THETA, MAX_THETA);
-    applyRotation();
+    const active = drag.current;
+    if (!active) return;
+    const degreesPerPixel = 180 / Math.PI / (BASE_SCALE * viewRef.current.zoom);
+    const longitude = normalizeLongitude(active.longitude - (event.clientX - active.x) * degreesPerPixel);
+    const latitude = lodash.clamp(
+      active.latitude + (event.clientY - active.y) * degreesPerPixel,
+      MIN_LATITUDE,
+      MAX_LATITUDE,
+    );
+    setView((previous) => ({ ...previous, longitude, latitude }));
   }
 
   function pointerUp(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
@@ -312,6 +278,28 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   }
+
+  const rendered = useMemo(() => {
+    const projection = geoOrthographic()
+      .scale(BASE_SCALE * view.zoom)
+      .translate([HALF_VIEW, HALF_VIEW])
+      .rotate([-view.longitude, -view.latitude])
+      .clipAngle(90)
+      .precision(0.3);
+    const path = geoPath(projection);
+    const markers: ProjectedMarker[] = [];
+    for (const place of places) {
+      const point = projection([place.location[1], place.location[0]]);
+      if (point) markers.push({ place, x: point[0], y: point[1] });
+    }
+    return {
+      sphere: path({ type: 'Sphere' }) ?? '',
+      land: path(land) ?? '',
+      borders: path(borders) ?? '',
+      graticule: path(graticule) ?? '',
+      markers,
+    };
+  }, [view, places]);
 
   const globeLabel = places.length
     ? `Interactive globe showing approximate locations of active users: ${lodash.join(
@@ -346,15 +334,15 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
                 </span>
                 <div class="d-flex align-items-center gap-2">
                   <span class="small font-monospace text-body-secondary" aria-live="polite">
-                    {zoom.toFixed(1)}×
+                    {view.zoom.toFixed(1)}×
                   </span>
                   <div class="btn-group btn-group-sm" role="group" aria-label="Globe zoom controls">
                     <button
                       type="button"
                       class="btn btn-outline-secondary"
                       aria-label="Zoom out"
-                      disabled={zoom <= MIN_ZOOM}
-                      onClick={() => zoomTo(zoomRef.current / ZOOM_STEP)}
+                      disabled={view.zoom <= MIN_ZOOM}
+                      onClick={() => zoomTo(view.zoom / ZOOM_STEP)}
                     >
                       −
                     </button>
@@ -362,8 +350,8 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
                       type="button"
                       class="btn btn-outline-secondary"
                       aria-label="Zoom in"
-                      disabled={zoom >= MAX_ZOOM}
-                      onClick={() => zoomTo(zoomRef.current * ZOOM_STEP)}
+                      disabled={view.zoom >= MAX_ZOOM}
+                      onClick={() => zoomTo(view.zoom * ZOOM_STEP)}
                     >
                       +
                     </button>
@@ -380,13 +368,13 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
               </div>
               <div
                 ref={wrapper}
-                class="mx-auto"
+                class="position-relative mx-auto"
                 style={{
                   width: '100%',
                   maxWidth: '24rem',
                   aspectRatio: '1 / 1',
                   cursor: 'grab',
-                  touchAction: 'pan-y',
+                  touchAction: 'none',
                 }}
                 role="img"
                 aria-label={globeLabel}
@@ -395,13 +383,51 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
                 onPointerUp={pointerUp}
                 onPointerCancel={pointerUp}
               >
-                <canvas ref={canvas} aria-hidden="true" class={available ? 'd-block w-100 h-100' : 'd-none'} />
+                <svg
+                  viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`}
+                  class="d-block w-100 h-100"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <defs>
+                    <radialGradient id="globe-ocean" cx="35%" cy="30%" r="80%">
+                      <stop offset="0%" stopColor="#22324a" />
+                      <stop offset="100%" stopColor="#111a26" />
+                    </radialGradient>
+                    <clipPath id="globe-clip">
+                      <path d={rendered.sphere} />
+                    </clipPath>
+                  </defs>
+                  <path d={rendered.sphere} fill="url(#globe-ocean)" stroke="#3b4d69" strokeWidth="1.5" />
+                  <g clipPath="url(#globe-clip)">
+                    <path d={rendered.graticule} fill="none" stroke="#2b3a51" strokeWidth="0.6" />
+                    <path d={rendered.land} fill="#41536d" stroke="#6b83a6" strokeWidth="0.5" />
+                    <path d={rendered.borders} fill="none" stroke="#8ea4c2" strokeWidth="0.5" opacity="0.55" />
+                    {rendered.markers.map(({ place, x, y }) => (
+                      <g key={place.key} transform={`translate(${x} ${y})`}>
+                        <title>
+                          {place.label}: {place.active} open client {place.active === 1 ? 'socket' : 'sockets'}
+                        </title>
+                        <circle r={markerRadius(place.active)} fill="#6ea8fe" stroke="#0c1b2e" strokeWidth="1.5" />
+                      </g>
+                    ))}
+                  </g>
+                </svg>
+                {view.zoom >= LABEL_ZOOM_THRESHOLD &&
+                  rendered.markers.map(({ place, x, y }) => (
+                    <span
+                      key={place.key}
+                      class="position-absolute badge rounded-pill bg-body-tertiary border text-body fw-normal text-nowrap pe-none"
+                      style={{
+                        left: `${(x / VIEW_SIZE) * 100}%`,
+                        top: `${(y / VIEW_SIZE) * 100}%`,
+                        transform: markerLabelTransform(x, y),
+                      }}
+                    >
+                      {place.shortLabel} · <span class="font-monospace">{place.active}</span>
+                    </span>
+                  ))}
               </div>
-              {!available && (
-                <div class="alert alert-secondary text-center mb-0" role="status">
-                  The interactive globe is unavailable in this browser. Locations are listed alongside.
-                </div>
-              )}
             </div>
             <div class="col-lg-5">
               {places.length > 0 ? (
