@@ -1,12 +1,14 @@
 import { useState } from 'preact/hooks';
 import QRCode from 'qrcode';
+import lodash from 'lodash';
+import { ALPN, SYNC_STATUS, TRANSPORT } from '@v2ray-manager/gateway/shared';
 import { api, errorMessage } from '..';
 
 function profileLabel(key) {
   const [protocol, transport, alpn, ...mode] = key.split('-');
-  if (transport === 'httpupgrade') return `${protocol.toUpperCase()} / HTTPUpgrade`;
-  if (transport === 'xhttp' && (alpn === 'h2' || alpn === 'h3')) {
-    return `${protocol.toUpperCase()} / XHTTP (HTTP/${alpn === 'h2' ? '2' : '3'}${mode.length ? `, ${mode.join('-')}` : ''})`;
+  if (transport === TRANSPORT.HTTPUPGRADE) return `${protocol.toUpperCase()} / HTTPUpgrade`;
+  if (transport === TRANSPORT.XHTTP && (alpn === ALPN.H2 || alpn === ALPN.H3)) {
+    return `${protocol.toUpperCase()} / XHTTP (HTTP/${alpn === ALPN.H2 ? '2' : '3'}${mode.length ? `, ${lodash.join(mode, '-')}` : ''})`;
   }
   return key.toUpperCase();
 }
@@ -72,23 +74,24 @@ export default function SubscriptionDownloads({ connection }) {
       const v2rayNgQr = await QRCode.toDataURL(v2rayNgSubscriptionUrl, { width: 512, margin: 2 });
       setSubscriptionQr(qr);
       setV2rayNgSubscriptionQr(v2rayNgQr);
-      if (connection.enabled && connection.syncStatus === 'applied') {
+      if (connection.enabled && connection.syncStatus === SYNC_STATUS.APPLIED) {
         const { data } = await api.get(`/api/connections/${connection.id}/profiles`);
         const links = data.profiles;
         if (
-          !Array.isArray(links) ||
+          !lodash.isArray(links) ||
           !links.length ||
-          links.some(
+          lodash.some(
+            links,
             (profile) =>
-              typeof profile?.key !== 'string' ||
-              typeof profile.link !== 'string' ||
+              !lodash.isString(profile?.key) ||
+              !lodash.isString(profile.link) ||
               !/^[a-z][a-z0-9+.-]*:\/\//i.test(profile.link),
           )
         ) {
           throw new Error('The subscription did not return valid connection links.');
         }
         const items = await Promise.all(
-          links.map(async ({ key: protocol, link }) => {
+          lodash.map(links, async ({ key: protocol, link }) => {
             if (!data.configs?.[protocol]) throw new Error(`Missing ${protocol} JSON configuration.`);
             return {
               link,
@@ -170,7 +173,7 @@ export default function SubscriptionDownloads({ connection }) {
                 Download combined JSON
               </a>
             )}
-            {profiles?.map(({ protocol, link, qr, config }) => (
+            {lodash.map(profiles, ({ protocol, link, qr, config }) => (
               <Download
                 key={protocol}
                 label={profileLabel(protocol)}
@@ -181,7 +184,7 @@ export default function SubscriptionDownloads({ connection }) {
               />
             ))}
           </div>
-          {!connection.enabled || connection.syncStatus !== 'applied' ? (
+          {!connection.enabled || connection.syncStatus !== SYNC_STATUS.APPLIED ? (
             <p class="small text-body-secondary mt-2">
               Connection links are available when the subscription is enabled and synchronized.
             </p>

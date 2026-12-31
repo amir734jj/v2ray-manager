@@ -1,8 +1,13 @@
-export function createSnapshotCache(load, { ttl = 100, now = () => performance.now() } = {}) {
-  let entry = null;
-  function get() {
-    if (entry && entry.expiresAt > now()) return entry.promise;
-    const current = { expiresAt: Infinity };
+type SnapshotEntry<T> = { expiresAt: number; promise?: Promise<T> };
+
+export function createSnapshotCache<T>(
+  load: () => T | Promise<T>,
+  { ttl = 100, now = () => performance.now() }: { ttl?: number; now?: () => number } = {},
+) {
+  let entry: SnapshotEntry<T> | null = null;
+  function get(): Promise<T> {
+    if (entry && entry.expiresAt > now()) return entry.promise as Promise<T>;
+    const current: SnapshotEntry<T> = { expiresAt: Infinity };
     current.promise = Promise.resolve()
       .then(load)
       .then(
@@ -11,7 +16,7 @@ export function createSnapshotCache(load, { ttl = 100, now = () => performance.n
           current.expiresAt = now() + ttl;
           return value;
         },
-        (error) => {
+        (error: unknown) => {
           if (entry === current) entry = null;
           throw error;
         },

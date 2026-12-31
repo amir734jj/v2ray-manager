@@ -1,8 +1,17 @@
-import { DataTypes, Op } from 'sequelize';
+import { DataTypes, Model, Op, type InferAttributes, type InferCreationAttributes, type Sequelize } from 'sequelize';
+import { DateTime } from 'luxon';
+import type { GatewayUser } from './index.ts';
 
-export async function initializeSessions(database, User) {
-  const Session = database.define(
-    'GatewaySession',
+export class GatewaySession extends Model<InferAttributes<GatewaySession>, InferCreationAttributes<GatewaySession>> {
+  declare tokenHash: string;
+
+  declare userId: string;
+
+  declare expiresAt: Date;
+}
+
+export async function initializeSessions(database: Sequelize, User: typeof GatewayUser) {
+  GatewaySession.init(
     {
       tokenHash: { type: DataTypes.STRING(64), primaryKey: true },
       userId: {
@@ -13,19 +22,28 @@ export async function initializeSessions(database, User) {
       },
       expiresAt: { type: DataTypes.DATE, allowNull: false },
     },
-    { tableName: 'gateway_sessions', timestamps: false, indexes: [{ fields: ['expiresAt'] }] },
+    {
+      sequelize: database,
+      tableName: 'gateway_sessions',
+      timestamps: false,
+      indexes: [{ fields: ['expiresAt'] }],
+    },
   );
-  await Session.sync();
+  await GatewaySession.sync();
 
   return {
-    async create(tokenHash, userId, seconds) {
-      await Session.destroy({ where: { expiresAt: { [Op.lte]: new Date() } } });
-      return Session.create({ tokenHash, userId, expiresAt: new Date(Date.now() + seconds * 1000) });
+    async create(tokenHash: string, userId: string, seconds: number): Promise<GatewaySession> {
+      await GatewaySession.destroy({ where: { expiresAt: { [Op.lte]: DateTime.now().toJSDate() } } });
+      return GatewaySession.create({
+        tokenHash,
+        userId,
+        expiresAt: DateTime.now().plus({ seconds }).toJSDate(),
+      });
     },
-    findActive: (tokenHash) =>
-      Session.findOne({
-        where: { tokenHash, expiresAt: { [Op.gt]: new Date() } },
+    findActive: (tokenHash: string): Promise<GatewaySession | null> =>
+      GatewaySession.findOne({
+        where: { tokenHash, expiresAt: { [Op.gt]: DateTime.now().toJSDate() } },
       }),
-    revoke: (tokenHash) => Session.destroy({ where: { tokenHash } }),
+    revoke: (tokenHash: string): Promise<number> => GatewaySession.destroy({ where: { tokenHash } }),
   };
 }

@@ -7,6 +7,7 @@ const sharedRules = {
   'no-param-reassign': ['error', { props: false }],
   'no-restricted-syntax': ['error', 'ForInStatement', 'LabeledStatement', 'WithStatement'],
   'no-void': ['error', { allowAsStatement: true }],
+  '@typescript-eslint/await-thenable': 'error',
   '@typescript-eslint/default-param-last': 'off',
   '@typescript-eslint/no-use-before-define': ['error', { functions: false, classes: true, variables: true, typedefs: true }],
   '@typescript-eslint/return-await': 'off',

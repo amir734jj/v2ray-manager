@@ -1,16 +1,36 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { constants, createServer } from 'node:http2';
-import { createConnection } from 'node:net';
+import {
+  constants,
+  createServer,
+  type IncomingHttpHeaders,
+  type ServerHttp2Session,
+  type ServerHttp2Stream,
+} from 'node:http2';
+import { createConnection, type Socket } from 'node:net';
+import lodash from 'lodash';
 import { parsePort } from '../config';
-import { clientAddress, MAX_USER_AGENT_LENGTH, trackConnection, xhttpProtocolPorts } from '../services';
-import { parseTunnelPath } from './paths.ts';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
-import { createXhttpSessions } from './xhttp-sessions.ts';
+import { clientAddress, xhttpProtocolPorts, errorCode } from '../services';
 
-const sessionIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+import { REJECTION_REASON, TRANSPORT } from '../shared';
+import { parseTunnelPath, checkTunnelIp, createXhttpSessions } from './index.ts';
+
+import { UUID_SOURCE } from '../schema';
+import {
+  recordTunnelRejection,
+  registerTransportConnection,
+  trackedHttp2Stream,
+  userAgentOf,
+  type TunnelRejectionError,
+  TransportConnection,
+  TransportGatewayOptions,
+  TunnelAttempt,
+  TunnelClient,
+} from './index.ts';
+
+const sessionIdPattern = new RegExp(`^${UUID_SOURCE}$`);
 const sequencePattern = /^(0|[1-9]\d*)$/;
 
-function respond(stream, download, endStream = false) {
+function respond(stream: ServerHttp2Stream, download: boolean, endStream = false) {
   stream.respond(
     {
       ':status': 200,
@@ -23,7 +43,7 @@ function respond(stream, download, endStream = false) {
   );
 }
 
-function reject(stream, status) {
+function reject(stream: ServerHttp2Stream, status: number) {
   if (stream.closed || stream.destroyed) return;
   if (stream.headersSent) stream.close(constants.NGHTTP2_INTERNAL_ERROR);
   else {
@@ -45,27 +65,26 @@ export function createXhttpGateway({
   trustCloudflareHeaders,
   traffic,
   measurements,
-}) {
+}: TransportGatewayOptions) {
   const server = createServer();
-  const sessions = new Set();
+  const sessions = new Set<ServerHttp2Session>();
   const split = createXhttpSessions(respond);
   server.on('session', (session) => {
     sessions.add(session);
     session.once('close', () => sessions.delete(session));
-    session.on('error', (error) => logger.warn({ errorCode: error.code }, 'Gateway XHTTP session error'));
+    session.on('error', (error) => logger.warn({ errorCode: errorCode(error) }, 'Gateway XHTTP session error'));
   });
-  server.on('sessionError', (error) => logger.warn({ errorCode: error.code }, 'Gateway XHTTP session rejected'));
-  server.on('stream', (stream, headers) => {
-    const attempt = { connectionId: randomUUID(), transport: 'xhttp' };
-    let upstream;
-    let timer;
-    let connection;
-    let uploadBytes = 0;
-    let downloadBytes = 0;
+  server.on('sessionError', (error) => logger.warn({ errorCode: errorCode(error) }, 'Gateway XHTTP session rejected'));
+  server.on('stream', (stream: ServerHttp2Stream, headers: IncomingHttpHeaders) => {
+    const attempt: TunnelAttempt = { connectionId: randomUUID(), transport: TRANSPORT.XHTTP };
+    let upstream: Socket | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    let connection: TransportConnection | undefined;
+    const bytes = { upload: 0, download: 0 };
     stream.on('error', (error) => {
       if (connection?.blocked) return;
       connection?.fail();
-      logger.warn({ ...attempt, errorCode: error.code }, 'Gateway XHTTP client stream error');
+      logger.warn({ ...attempt, errorCode: errorCode(error) }, 'Gateway XHTTP client stream error');
     });
     stream.once('close', () => {
       clearTimeout(timer);
@@ -89,21 +108,21 @@ export function createXhttpGateway({
         sessionId &&
         sessionIdPattern.test(sessionId) &&
         extra.length === 0 &&
-        (sequence === null || (sequencePattern.test(sequenceText) && Number.isSafeInteger(sequence))) &&
+        (sequence === null || (sequencePattern.test(sequenceText) && lodash.isSafeInteger(sequence))) &&
         (method === 'POST' || (method === 'GET' && sequence === null));
       if (!parsed || (sessionId ? !validSplit : method !== 'POST')) {
-        diagnostics.rejected(attempt, 404, 'unknown_xhttp_tunnel');
+        diagnostics.rejected(attempt, 404, REJECTION_REASON.UNKNOWN_XHTTP_TUNNEL);
         reject(stream, 404);
         return;
       }
       attempt.protocol = parsed.protocol;
-      const tunnel = tunnels.authorize(tunnelPath, 'xhttp');
+      const tunnel = tunnels.authorize(tunnelPath, TRANSPORT.XHTTP);
       if (!tunnel) {
-        diagnostics.rejected(attempt, 403, 'credential_unavailable');
+        diagnostics.rejected(attempt, 403, REJECTION_REASON.CREDENTIAL_UNAVAILABLE);
         reject(stream, 403);
         return;
       }
-      const { socket } = stream.session;
+      const socket = { remoteAddress: stream.session?.socket?.remoteAddress };
       const metadata = clientAddress({ headers, socket }, { trustProxy, trustCloudflareHeaders, logger });
       Object.assign(attempt, metadata, { tunnelId: tunnel.id, subscriptionName: tunnel.name });
       checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
@@ -124,50 +143,35 @@ export function createXhttpGateway({
         : stream;
       if (!input) return;
 
-      const tracked = {
-        get bytesRead() {
-          return uploadBytes;
-        },
-        get bytesWritten() {
-          return downloadBytes;
-        },
-        get destroyed() {
-          return stream.destroyed || stream.closed;
-        },
-        remoteAddress: socket.remoteAddress,
-        once: stream.once.bind(stream),
-        destroy: () => stream.close(constants.NGHTTP2_CANCEL),
-      };
-      const userAgent = headers['user-agent'];
-      const client = {
-        ...attempt,
-        connectedAt: new Date().toISOString(),
-        userAgent: typeof userAgent === 'string' ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : 'Unknown',
-      };
-      connection = {
-        client,
-        blocked: false,
-        fail: trackConnection('xhttp', tunnel.protocol, tracked, client),
-        diagnostics: diagnostics.track(tracked, client, 0, 200),
-      };
-      const meter = traffic?.get(tunnel.protocol);
-      if (meter) measurements.set(connection, meter.track(tracked, 0, true));
-      sockets.set(tracked, connection);
-      stream.once('close', () => sockets.delete(tracked));
-      trackTunnelSocket(tunnelSockets, tracked, connection);
+      const tracked = trackedHttp2Stream(stream, bytes);
+      const active = registerTransportConnection({
+        transport: TRANSPORT.XHTTP,
+        protocol: tunnel.protocol,
+        attempt: attempt as TunnelClient,
+        tracked,
+        sockets,
+        tunnelSockets,
+        diagnostics,
+        traffic,
+        measurements,
+        successStatus: 200,
+        userAgent: userAgentOf(headers['user-agent']),
+      });
+      connection = active;
 
       const port = parsePort(tunnel.upstreamPort ?? upstreamPorts[tunnel.protocol], 'XHTTP upstream port');
-      upstream = createConnection({ host: upstreamHost, port, allowHalfOpen: true });
-      upstream.on('error', (error) => {
-        if (tracked.destroyed || connection.blocked) return;
-        connection.fail();
-        connection.diagnostics?.proxyError(error);
-        logger.error({ ...attempt, errorCode: error.code }, 'Gateway XHTTP upstream failed');
+      const upstreamSocket = createConnection({ host: upstreamHost, port, allowHalfOpen: true });
+      upstream = upstreamSocket;
+      upstreamSocket.on('error', (error) => {
+        if (tracked.destroyed || active.blocked) return;
+        active.fail();
+        active.diagnostics?.proxyError(error);
+        logger.error({ ...attempt, errorCode: errorCode(error) }, 'Gateway XHTTP upstream failed');
         reject(stream, 502);
       });
       timer = setTimeout(
         () =>
-          upstream.destroy(
+          upstreamSocket.destroy(
             Object.assign(new Error('XHTTP upstream connect timed out'), {
               code: 'ETIMEDOUT',
             }),
@@ -175,28 +179,30 @@ export function createXhttpGateway({
         5000,
       );
       timer.unref();
-      upstream.once('connect', () => {
+      upstreamSocket.once('connect', () => {
         clearTimeout(timer);
         if (tracked.destroyed) return;
-        connection.diagnostics?.handshake(200);
+        active.diagnostics?.handshake(200);
         respond(stream, true);
-        input.on('data', (chunk) => {
-          uploadBytes += chunk.length;
+        input.on('data', (chunk: Buffer) => {
+          bytes.upload += chunk.length;
         });
-        upstream.on('data', (chunk) => {
-          downloadBytes += chunk.length;
+        upstreamSocket.on('data', (chunk) => {
+          bytes.download += chunk.length;
         });
-        input.pipe(upstream);
-        upstream.pipe(stream);
+        input.pipe(upstreamSocket);
+        upstreamSocket.pipe(stream);
         if (key) split.start(key);
       });
     } catch (error) {
-      const status = error.reason ? error.status : 503;
-      const details = { activeIpCount: error.activeIpCount, maxConcurrentIps: error.maxConcurrentIps };
-      diagnostics.rejected(attempt, status, error.reason ?? 'authorization_or_proxy_failure', details);
-      if (error.reason) logger.warn({ ...attempt, ...details }, error.message);
-      else logger.error({ ...attempt, errorCode: error.code }, 'Gateway XHTTP authorization or proxy failed');
-      connection?.fail();
+      const status = recordTunnelRejection({
+        error: error as TunnelRejectionError,
+        attempt,
+        diagnostics,
+        logger,
+        connection,
+        logMessage: 'Gateway XHTTP authorization or proxy failed',
+      });
       reject(stream, status);
       upstream?.destroy();
     }

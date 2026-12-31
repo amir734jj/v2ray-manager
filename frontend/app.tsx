@@ -7,6 +7,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'uplot/dist/uPlot.min.css';
 import './fonts.css';
 import './styles.css';
+import { REALTIME_ERROR_CODE } from '@v2ray-manager/gateway/shared';
 import { api, errorMessage, RealtimeContext } from '.';
 import { Navbar } from './components';
 import { BlockedIps, Destinations, Login, Register, Status, Subscriptions, Users } from './pages';
@@ -83,8 +84,8 @@ function App() {
       route('/login', true);
     }
     function connectionError(failure) {
-      if (failure.data?.code === 'UNAUTHORIZED') expire();
-      else if (failure.data?.code === 'UNAVAILABLE') {
+      if (failure.data?.code === REALTIME_ERROR_CODE.UNAUTHORIZED) expire();
+      else if (failure.data?.code === REALTIME_ERROR_CODE.UNAVAILABLE) {
         clearTimeout(retry);
         retry = setTimeout(() => connection.connect(), 5000);
       }

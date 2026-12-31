@@ -4,8 +4,7 @@ COPY package.json package-lock.json ./
 COPY frontend/package.json ./frontend/
 COPY gateway/package.json ./gateway/
 RUN npm ci --workspace frontend
-COPY frontend/ ./frontend/
-COPY gateway/config/ ./gateway/config/
+COPY . .
 RUN npm run build
 
 FROM node:lts-bookworm-slim AS gateway-dependencies

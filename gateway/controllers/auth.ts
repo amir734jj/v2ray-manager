@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type CookieOptions, type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import createError from 'http-errors';
 import {
@@ -10,17 +10,27 @@ import {
   SESSION_SECONDS,
   gatewayEvents,
 } from '../services';
+import type { Accounts, Auth } from '../shared';
+import { GATEWAY_EVENT } from '../shared';
 
-export function createAuthController({ accounts, auth, secureCookies = true }) {
+export function createAuthController({
+  accounts,
+  auth,
+  secureCookies = true,
+}: {
+  accounts: Accounts;
+  auth: Auth;
+  secureCookies?: boolean;
+}) {
   const router = express.Router();
   const cookieName = secureCookies ? '__Host-gateway_session' : 'gateway_session';
-  const cookieOptions = {
+  const cookieOptions: CookieOptions = {
     httpOnly: true,
     secure: secureCookies,
     sameSite: 'strict',
     path: '/',
   };
-  const token = (request) => getSessionToken(request, secureCookies);
+  const token = (request: { headers: Request['headers'] }) => getSessionToken(request, secureCookies);
   const authLimit = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 20,
@@ -29,7 +39,7 @@ export function createAuthController({ accounts, auth, secureCookies = true }) {
     handler: (_request, _response, next) =>
       next(createError(429, 'Too many authentication attempts; retry in 15 minutes')),
   });
-  router.use((request, response, next) => {
+  router.use((request: Request, response: Response, next: NextFunction) => {
     if (request.method !== 'POST') {
       next();
       return;
@@ -37,39 +47,43 @@ export function createAuthController({ accounts, auth, secureCookies = true }) {
     sameOrigin(request, response, next);
   });
   router.use(express.json({ limit: '2kb' }));
-  router.post('/register', authLimit, async (request, response) => {
+  router.post('/register', authLimit, async (request: Request, response: Response) => {
     const user = await registerAccount(accounts, request.body);
-    gatewayEvents.emit('users');
+    gatewayEvents.emit(GATEWAY_EVENT.USERS);
     response.status(201).json({ user });
   });
-  router.post('/login', authLimit, (request, response, next) => {
-    auth.passport.authenticate('local', { session: false }, async (error, user) => {
-      if (error) {
-        next(error);
-        return;
-      }
-      if (!user) {
-        next(createError(401, 'Invalid username or password'));
-        return;
-      }
-      try {
-        const newToken = await createSession(accounts, user);
-        const oldToken = token(request);
-        await revokeSession(accounts, oldToken);
-        if (oldToken) gatewayEvents.emit('session-revoked', oldToken);
-        response.cookie(cookieName, newToken, { ...cookieOptions, maxAge: SESSION_SECONDS * 1000 });
-        response.json({ user });
-      } catch (sessionError) {
-        next(sessionError);
-      }
-    })(request, response, next);
+  router.post('/login', authLimit, (request: Request, response: Response, next: NextFunction) => {
+    auth.passport.authenticate(
+      'local',
+      { session: false },
+      async (error: Error | null, user: Express.User | false | null | undefined) => {
+        if (error) {
+          next(error);
+          return;
+        }
+        if (!user) {
+          next(createError(401, 'Invalid username or password'));
+          return;
+        }
+        try {
+          const newToken = await createSession(accounts, user);
+          const oldToken = token(request);
+          await revokeSession(accounts, oldToken);
+          if (oldToken) gatewayEvents.emit(GATEWAY_EVENT.SESSION_REVOKED, oldToken);
+          response.cookie(cookieName, newToken, { ...cookieOptions, maxAge: SESSION_SECONDS * 1000 });
+          response.json({ user });
+        } catch (sessionError) {
+          next(sessionError);
+        }
+      },
+    )(request, response, next);
   });
-  router.post('/logout', async (request, response) => {
+  router.post('/logout', async (request: Request, response: Response) => {
     const oldToken = token(request);
     await revokeSession(accounts, oldToken);
-    if (oldToken) gatewayEvents.emit('session-revoked', oldToken);
+    if (oldToken) gatewayEvents.emit(GATEWAY_EVENT.SESSION_REVOKED, oldToken);
     response.clearCookie(cookieName, cookieOptions).sendStatus(204);
   });
-  router.get('/me', auth.requireUser, (request, response) => response.json({ user: request.user }));
+  router.get('/me', auth.requireUser, (request: Request, response: Response) => response.json({ user: request.user }));
   return router;
 }

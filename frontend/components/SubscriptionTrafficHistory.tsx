@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import prettyBytes from 'pretty-bytes';
+import lodash from 'lodash';
+import { DateTime } from 'luxon';
 import uPlot from 'uplot';
-import { api, errorMessage } from '..';
+import { COLLECTION_STATUS, TRAFFIC_HISTORY_RANGE } from '@v2ray-manager/gateway/shared';
+import { api, errorMessage, secondsToJsDate } from '..';
 
 const ranges = [
-  ['30d', 'Last 30 days'],
-  ['7d', 'Last 7 days'],
-  ['24h', 'Last 24 hours'],
-  ['6h', 'Last 6 hours'],
+  [TRAFFIC_HISTORY_RANGE.D30, 'Last 30 days'],
+  [TRAFFIC_HISTORY_RANGE.D7, 'Last 7 days'],
+  [TRAFFIC_HISTORY_RANGE.H24, 'Last 24 hours'],
+  [TRAFFIC_HISTORY_RANGE.H6, 'Last 6 hours'],
 ];
 const formatBytes = (value) => prettyBytes(Number(value), { binary: true });
 const metrics = [
@@ -35,7 +38,7 @@ function timeTickValues(plot, values, format, fontFamily) {
   let previousRight = -Infinity;
   context.save();
   context.font = `${12 * pixelRatio}px ${fontFamily}`;
-  const labels = values.map((value) => {
+  const labels = lodash.map(values, (value) => {
     const label = format.format(value * 1000);
     const position = plot.valToPos(value, 'x', true);
     const halfWidth = context.measureText(label).width / 2;
@@ -49,22 +52,39 @@ function timeTickValues(plot, values, format, fontFamily) {
   return labels;
 }
 
-function linesFor(history, metric) {
+type TrafficLine = {
+  label: string;
+  color: string;
+  values: (string | null)[];
+  group?: { key: string; name: string };
+  direction?: 'upload' | 'download';
+  dash?: number[];
+};
+
+type TrafficHistorySubscription = {
+  id: string;
+  name?: string;
+  uploadBytes: (string | null)[];
+  downloadBytes: (string | null)[];
+};
+
+function linesFor(history, metric): TrafficLine[] {
   if (!history.subscriptions) {
     return [
       {
         label: 'Upload',
         color: '#6ea8fe',
-        values: history.points.map((point) => (point.recorded ? point.uploadBytes : null)),
+        values: lodash.map(history.points, (point) => (point.recorded ? point.uploadBytes : null)),
       },
       {
         label: 'Download',
         color: '#75b798',
-        values: history.points.map((point) => (point.recorded ? point.downloadBytes : null)),
+        values: lodash.map(history.points, (point) => (point.recorded ? point.downloadBytes : null)),
       },
     ];
   }
-  return history.subscriptions.flatMap((subscription, index) => {
+  const subscriptions = history.subscriptions as TrafficHistorySubscription[];
+  return lodash.flatMap(subscriptions, (subscription, index): TrafficLine[] => {
     const name = subscription.name ?? subscription.id;
     const color = palette[index % palette.length];
     const group = { key: subscription.id, name };
@@ -76,7 +96,7 @@ function linesFor(history, metric) {
               label: `${name} - Upload`,
               color,
               group,
-              direction: 'upload',
+              direction: 'upload' as const,
               values: subscription.uploadBytes,
             },
           ]),
@@ -88,7 +108,7 @@ function linesFor(history, metric) {
               color,
               dash: downloadDash,
               group,
-              direction: 'download',
+              direction: 'download' as const,
               values: subscription.downloadBytes,
             },
           ]),
@@ -98,20 +118,20 @@ function linesFor(history, metric) {
 
 function legendGroups(lines) {
   const groups = new Map();
-  lines.forEach((line, index) => {
+  lodash.forEach(lines, (line, index) => {
     if (!line.group) return;
     if (!groups.has(line.group.key)) groups.set(line.group.key, { ...line.group, color: line.color, lines: [] });
     groups.get(line.group.key).lines.push({ ...line, index });
   });
-  return [...groups.values()];
+  return Array.from(groups.values());
 }
 
 function isolatedSamples(plot, seriesIndex) {
   const values = plot.data[seriesIndex];
-  const indices = [];
-  for (let index = 0; index < values.length; index += 1) {
-    if (values[index] != null && values[index - 1] == null && values[index + 1] == null) indices.push(index);
-  }
+  const indices = lodash.filter(
+    lodash.times(values.length),
+    (index) => values[index] != null && values[index - 1] == null && values[index + 1] == null,
+  );
   return indices.length ? indices : null;
 }
 
@@ -119,7 +139,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
   const container = useRef(null);
   const chart = useRef(null);
   const currentTimeDisplay = useRef(timeDisplay);
-  const signature = JSON.stringify(lines.map((line) => [line.label, line.color, line.dash]));
+  const signature = JSON.stringify(lodash.map(lines, (line) => [line.label, line.color, line.dash]));
   const groups = useMemo(() => legendGroups(lines), [lines]);
   const grouped = groups.length > 0;
   const [hidden, setHidden] = useState(() => new Set());
@@ -151,7 +171,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
       {
         width: Math.max(1, container.current.clientWidth),
         height: 230,
-        tzDate: (timestamp) => new Date(timestamp * 1000),
+        tzDate: secondsToJsDate,
         scales: { x: { time: true, min: history.start / 1000, max: history.end / 1000 }, y: { range: [0, 1] } },
         axes: [
           {
@@ -167,7 +187,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
             font: tickFont,
             grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
             size: 85,
-            values: (_plot, values) => values.map(formatBytes),
+            values: (_plot, values) => lodash.map(values, (value) => formatBytes(value)),
           },
         ],
         series: [
@@ -175,7 +195,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
             label: 'Time',
             value: (_plot, value) => (value == null ? '—' : currentTimeDisplay.current.format(value * 1000)),
           },
-          ...lines.map((line) => ({
+          ...lodash.map(lines, (line) => ({
             label: line.label,
             stroke: line.color,
             width: 2,
@@ -194,7 +214,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
         legend: { show: !grouped },
         hooks: grouped ? { setCursor: [(current) => setCursorIndex(current.cursor.idx ?? null)] } : {},
       },
-      [[], ...lines.map(() => [])],
+      [[], ...lodash.map(lines, () => [])],
       container.current,
     );
     chart.current = plot;
@@ -218,10 +238,16 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
   useEffect(() => {
     if (!chart.current) return;
     const plot = chart.current;
-    const series = lines.map((line) => line.values.map((value) => (value == null ? null : Number(value))));
-    plot.setData([history.points.map((point) => point.timestamp / 1000), ...series], false);
+    const series = lodash.map(lines, (line) =>
+      lodash.map(line.values, (value) => (value == null ? null : Number(value))),
+    );
+    plot.setData([lodash.map(history.points, (point) => point.timestamp / 1000), ...series], false);
     plot.setScale('x', { min: history.start / 1000, max: history.end / 1000 });
-    const maximum = series.reduce((max, values) => values.reduce((top, value) => Math.max(top, value ?? 0), max), 0);
+    const maximum = lodash.reduce(
+      series,
+      (max, values) => lodash.reduce(values, (top, value) => Math.max(top, value ?? 0), max),
+      0,
+    );
     plot.setScale('y', { min: 0, max: maximum || 1 });
   }, [history, lines]);
 
@@ -248,14 +274,14 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
         >
           <span class="text-body-secondary">
             {cursorPoint ? (
-              <time dateTime={new Date(cursorPoint.timestamp).toISOString()}>
+              <time dateTime={DateTime.fromMillis(cursorPoint.timestamp, { zone: 'utc' }).toISO()!}>
                 {timeDisplay.format(cursorPoint.timestamp)}
               </time>
             ) : (
               'Solid line: upload. Dashed line: download.'
             )}
           </span>
-          {groups.map((group) => (
+          {lodash.map(groups, (group) => (
             <button
               type="button"
               key={group.key}
@@ -278,7 +304,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
               />
               {group.name}
               {cursorPoint &&
-                group.lines.map((line) => (
+                lodash.map(group.lines, (line) => (
                   <span key={line.direction} class="ms-1 font-monospace text-body-secondary">
                     {line.direction === 'upload' ? '↑' : '↓'}{' '}
                     {line.values[cursorIndex] == null ? '—' : formatBytes(line.values[cursorIndex])}
@@ -293,7 +319,7 @@ function TrafficPlot({ history, lines, name, timeDisplay }) {
 }
 
 export default function SubscriptionTrafficHistory({ connectionId, name, timeZone = 'UTC' }) {
-  const [range, setRange] = useState('6h');
+  const [range, setRange] = useState<string>(TRAFFIC_HISTORY_RANGE.H6);
   const [metric, setMetric] = useState('both');
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -317,7 +343,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
           params: { range },
           signal: controller.signal,
         });
-        if (!connectionId && !Array.isArray(response.data?.subscriptions)) {
+        if (!connectionId && !lodash.isArray(response.data?.subscriptions)) {
           throw new Error('The gateway did not return per-subscription history.');
         }
         if (active) {
@@ -354,7 +380,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
     return { label, ticks, format: (timestamp) => `${points.format(timestamp)} ${label}` };
   }, [timeZone]);
   const lines = useMemo(() => (history ? linesFor(history, metric) : []), [history, metric]);
-  const hasData = lines.some((line) => line.values.some((value) => value != null));
+  const hasData = lodash.some(lines, (line) => lodash.some(line.values, (value) => value != null));
   const rangeId = `traffic-range-${connectionId ?? 'all'}`;
   return (
     <div class="my-3" aria-label={`Traffic history for ${name}`}>
@@ -368,7 +394,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
           value={range}
           onChange={(event) => setRange(event.currentTarget.value)}
         >
-          {ranges.map(([value, label]) => (
+          {lodash.map(ranges, ([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
@@ -385,7 +411,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
               value={metric}
               onChange={(event) => setMetric(event.currentTarget.value)}
             >
-              {metrics.map(([value, label]) => (
+              {lodash.map(metrics, ([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -411,7 +437,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
           </button>
         </div>
       )}
-      {history?.coreStats?.status === 'error' && (
+      {history?.coreStats?.status === COLLECTION_STATUS.ERROR && (
         <div class="alert alert-warning" role="status">
           {history.coreStats.error}
         </div>
@@ -428,7 +454,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
                     <thead>
                       <tr>
                         <th scope="col">Time ({timeDisplay.label})</th>
-                        {lines.map((line) => (
+                        {lodash.map(lines, (line) => (
                           <th scope="col" key={line.label}>
                             {line.label}
                           </th>
@@ -436,14 +462,14 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
                       </tr>
                     </thead>
                     <tbody>
-                      {history.points.map((point, index) => (
+                      {lodash.map(history.points, (point, index) => (
                         <tr key={point.timestamp}>
                           <th scope="row">
-                            <time dateTime={new Date(point.timestamp).toISOString()}>
+                            <time dateTime={DateTime.fromMillis(point.timestamp, { zone: 'utc' }).toISO()!}>
                               {timeDisplay.format(point.timestamp)}
                             </time>
                           </th>
-                          {lines.map((line) => (
+                          {lodash.map(lines, (line) => (
                             <td
                               key={line.label}
                               title={line.values[index] == null ? undefined : `${line.values[index]} bytes`}

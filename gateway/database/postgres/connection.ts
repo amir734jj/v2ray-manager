@@ -1,11 +1,8 @@
 import { Sequelize } from 'sequelize';
 import { initializeAccounts } from '../../services';
-import { createBlocklist } from './blocked-ips.ts';
-import { initializeUsers } from './users.ts';
-import { initializeSessions } from './sessions.ts';
-import { initializeTunnelConnections } from './tunnel-connections.ts';
+import { createBlocklist, initializeUsers, initializeSessions, initializeTunnelConnections } from './index.ts';
 
-export async function createDatabase(url) {
+export async function createDatabase(url: string | undefined) {
   if (!url) throw new Error('DATABASE_URL is required for accounts and the IP blocklist');
   const database = new Sequelize(url, {
     dialect: 'postgres',

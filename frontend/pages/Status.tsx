@@ -3,7 +3,8 @@ import { useState } from 'preact/hooks';
 import { Link } from 'preact-router/match';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage, useResource } from '..';
+import { IP_DETAILS_STATUS, UNKNOWN } from '@v2ray-manager/gateway/shared';
+import { api, errorMessage, formatDateTime, useResource } from '..';
 import {
   ProtocolTransportMatrix,
   ResourceCharts,
@@ -15,7 +16,7 @@ import {
 
 function Counters({ rows, countries = false }) {
   const visibleRows = lodash.orderBy(
-    rows.filter((row) => row.active !== 0 || row.total !== 0 || row.errors !== 0),
+    lodash.filter(rows, (row) => row.active !== 0 || row.total !== 0 || row.errors !== 0),
     countries ? ['total', 'code'] : ['active', 'protocol', 'transport'],
     countries ? ['desc', 'asc'] : ['desc', 'asc', 'asc'],
   );
@@ -29,7 +30,7 @@ function Counters({ rows, countries = false }) {
         'Proxy failures',
       ]}
     >
-      {visibleRows.map((row) => (
+      {lodash.map(visibleRows, (row) => (
         <tr key={countries ? row.code : `${row.protocol}-${row.transport}`}>
           <th scope="row" class={countries ? undefined : 'font-monospace'}>
             {countries ? row.name : row.protocol}
@@ -50,26 +51,29 @@ function Counters({ rows, countries = false }) {
 }
 
 function ipProvider(details) {
-  if (details?.status === 'ready') return details.isp || details.organization || 'Unknown';
-  if (details?.status === 'loading') return 'Looking up...';
+  if (details?.status === IP_DETAILS_STATUS.READY) return details.isp || details.organization || 'Unknown';
+  if (details?.status === IP_DETAILS_STATUS.LOADING) return 'Looking up...';
   return 'Unavailable';
 }
 
 function IpLocation({ details, countries }) {
-  if (details?.status === 'ready') {
-    return [details.city, details.region, details.country].filter(Boolean).join(', ') || 'Unknown';
+  if (details?.status === IP_DETAILS_STATUS.READY) {
+    return lodash.join(lodash.compact([details.city, details.region, details.country]), ', ') || 'Unknown';
   }
   const messages = {
-    loading: 'Looking up...',
-    'not-public': 'Not a public IP',
-    'rate-limited': 'Lookup rate limited; retrying later',
+    [IP_DETAILS_STATUS.LOADING]: 'Looking up...',
+    [IP_DETAILS_STATUS.NOT_PUBLIC]: 'Not a public IP',
+    [IP_DETAILS_STATUS.RATE_LIMITED]: 'Lookup rate limited; retrying later',
   };
   return (
     <>
-      {countries
-        .filter((country) => country.code !== 'unknown')
-        .map((country) => `${country.name} (${country.code})`)
-        .join(', ')}
+      {lodash.join(
+        lodash.map(
+          lodash.filter(countries, (country) => country.code !== UNKNOWN),
+          (country) => `${country.name} (${country.code})`,
+        ),
+        ', ',
+      )}
       <div class="small text-body-secondary">{messages[details?.status] || 'Lookup unavailable; retrying later'}</div>
     </>
   );
@@ -78,12 +82,12 @@ function IpLocation({ details, countries }) {
 function OnlineSubscriptions({ resource }) {
   const { data, error, loading } = resource;
   const online = lodash.sortBy(
-    data ? data.connections.filter((connection) => connection.gateway.openTunnels > 0) : [],
+    data ? lodash.filter(data.connections, (connection) => connection.gateway.openTunnels > 0) : [],
     (connection) => connection.name.toLowerCase(),
     'id',
   );
   const activeProtocolTransports = lodash.flatMap(online, (connection) =>
-    (connection.gateway.activeProtocolTransports ?? []).map((item) => ({
+    lodash.map(connection.gateway.activeProtocolTransports ?? [], (item) => ({
       ...item,
       subscriptionName: connection.name,
     })),
@@ -116,7 +120,7 @@ function OnlineSubscriptions({ resource }) {
       {data && (
         <>
           <div class="d-grid d-sm-none gap-2">
-            {online.map((connection) => (
+            {lodash.map(online, (connection) => (
               <article class="border rounded p-3" key={connection.id}>
                 <div class="d-flex justify-content-between align-items-start gap-2">
                   <h3 class="h6 mb-0 text-break">{connection.name}</h3>
@@ -128,7 +132,7 @@ function OnlineSubscriptions({ resource }) {
                   <dt class="col-4">Connected IPs</dt>
                   <dd class="col-8 mb-2">
                     {connection.connectedIps.length ? (
-                      connection.connectedIps.map((ip) => (
+                      lodash.map(connection.connectedIps, (ip) => (
                         <code class="d-block text-break font-monospace" key={ip}>
                           {ip}
                         </code>
@@ -162,7 +166,7 @@ function OnlineSubscriptions({ resource }) {
                 'Connected since',
               ]}
             >
-              {online.map((connection) => (
+              {lodash.map(online, (connection) => (
                 <tr key={connection.id}>
                   <th scope="row">
                     <div class="text-break">{connection.name}</div>
@@ -173,7 +177,7 @@ function OnlineSubscriptions({ resource }) {
                     </span>
                   </td>
                   <td>
-                    {connection.connectedIps.map((ip) => (
+                    {lodash.map(connection.connectedIps, (ip) => (
                       <div key={ip}>
                         <code class="text-break">{ip}</code>
                       </div>
@@ -189,7 +193,7 @@ function OnlineSubscriptions({ resource }) {
                   <td>
                     {connection.gateway.connectedSince ? (
                       <time dateTime={connection.gateway.connectedSince}>
-                        {new Date(connection.gateway.connectedSince).toLocaleString()}
+                        {formatDateTime(connection.gateway.connectedSince)}
                       </time>
                     ) : (
                       'Unknown'
@@ -222,7 +226,7 @@ function SubscriptionUsage({ resource }) {
   const [selected, setSelected] = useState('');
   const [timeZone, setTimeZone] = useState('UTC');
   const connections = resource.data?.connections ?? [];
-  const connection = connections.find((item) => item.id === selected);
+  const connection = lodash.find(connections, (item) => item.id === selected);
   return (
     <section class="mb-4" aria-labelledby="subscription-usage">
       <h2 class="h4" id="subscription-usage">
@@ -250,7 +254,7 @@ function SubscriptionUsage({ resource }) {
                   onChange={(event) => setSelected(event.currentTarget.value)}
                 >
                   <option value="">All subscriptions</option>
-                  {connections.map((item) => (
+                  {lodash.map(connections, (item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
@@ -292,7 +296,7 @@ function SubscriptionNames({ connections, resource }) {
   return (
     <>
       {connections.length ? (
-        connections.map((connection) => (
+        lodash.map(connections, (connection) => (
           <div key={connection.id} class="text-break">
             {connection.name}
           </div>
@@ -352,7 +356,7 @@ function StatusContent({ user, subscriptionResource }) {
     setError('');
     try {
       await api.post('/api/blocklist/block', { ip });
-      await refresh();
+      refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -378,20 +382,23 @@ function StatusContent({ user, subscriptionResource }) {
       {status && (
         <>
           <section class="row g-3 my-4" aria-label="Connection totals">
-            {[
-              ['Open client sockets', status.totals.active],
-              ['Connection attempts', status.totals.total],
-              ['Proxy failures', status.totals.errors],
-            ].map(([label, value]) => (
-              <div class="col-12 col-sm-4" key={label}>
-                <div class="card h-100">
-                  <div class="card-body">
-                    <p class="text-body-secondary">{label}</p>
-                    <strong class="fs-2 font-monospace">{value}</strong>
+            {lodash.map(
+              [
+                ['Open client sockets', status.totals.active],
+                ['Connection attempts', status.totals.total],
+                ['Proxy failures', status.totals.errors],
+              ],
+              ([label, value]) => (
+                <div class="col-12 col-sm-4" key={label}>
+                  <div class="card h-100">
+                    <div class="card-body">
+                      <p class="text-body-secondary">{label}</p>
+                      <strong class="fs-2 font-monospace">{value}</strong>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </section>
           {user.admin && (
             <>
@@ -424,21 +431,29 @@ function StatusContent({ user, subscriptionResource }) {
             gateway process only, not the host or container total.
           </p>
           <section class="row g-3 mb-4" aria-label="Gateway process resources">
-            {[
-              ['CPU usage', status.resources.cpuPercent === null ? null : `${status.resources.cpuPercent.toFixed(1)}%`],
-              ['Resident memory (RSS)', prettyBytes(status.resources.memory.rssBytes, { binary: true })],
-              ['JavaScript heap used', prettyBytes(status.resources.memory.heapUsedBytes, { binary: true })],
-              ['JavaScript heap allocated', prettyBytes(status.resources.memory.heapTotalBytes, { binary: true })],
-            ].map(([label, value]) => (
-              <div class="col-12 col-sm-6 col-lg-3" key={label}>
-                <div class="card h-100">
-                  <div class="card-body">
-                    <p>{label}</p>
-                    <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>{value ?? 'Collecting...'}</strong>
+            {lodash.map(
+              [
+                [
+                  'CPU usage',
+                  status.resources.cpuPercent === null ? null : `${status.resources.cpuPercent.toFixed(1)}%`,
+                ],
+                ['Resident memory (RSS)', prettyBytes(status.resources.memory.rssBytes, { binary: true })],
+                ['JavaScript heap used', prettyBytes(status.resources.memory.heapUsedBytes, { binary: true })],
+                ['JavaScript heap allocated', prettyBytes(status.resources.memory.heapTotalBytes, { binary: true })],
+              ],
+              ([label, value]) => (
+                <div class="col-12 col-sm-6 col-lg-3" key={label}>
+                  <div class="card h-100">
+                    <div class="card-body">
+                      <p>{label}</p>
+                      <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>
+                        {value ?? 'Collecting...'}
+                      </strong>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </section>
           <h2 class="h4">V2Ray process memory</h2>
           <p class="text-body-secondary">
@@ -446,48 +461,56 @@ function StatusContent({ user, subscriptionResource }) {
             obtained from the OS by the V2Ray process, not the Docker container total.
           </p>
           <section class="row g-3 mb-4" aria-label="V2Ray process memory">
-            {[
+            {lodash.map(
               [
-                'V2Ray heap used',
-                status.v2rayMemory?.allocBytes == null
-                  ? null
-                  : prettyBytes(status.v2rayMemory.allocBytes, { binary: true }),
+                [
+                  'V2Ray heap used',
+                  status.v2rayMemory?.allocBytes == null
+                    ? null
+                    : prettyBytes(status.v2rayMemory.allocBytes, { binary: true }),
+                ],
+                [
+                  'V2Ray runtime memory',
+                  status.v2rayMemory?.sysBytes == null
+                    ? null
+                    : prettyBytes(status.v2rayMemory.sysBytes, { binary: true }),
+                ],
               ],
-              [
-                'V2Ray runtime memory',
-                status.v2rayMemory?.sysBytes == null
-                  ? null
-                  : prettyBytes(status.v2rayMemory.sysBytes, { binary: true }),
-              ],
-            ].map(([label, value]) => (
-              <div class="col-12 col-sm-6" key={label}>
-                <div class="card h-100">
-                  <div class="card-body">
-                    <p>{label}</p>
-                    <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>{value ?? 'Collecting...'}</strong>
+              ([label, value]) => (
+                <div class="col-12 col-sm-6" key={label}>
+                  <div class="card h-100">
+                    <div class="card-body">
+                      <p>{label}</p>
+                      <strong class={`fs-2${value === null ? '' : ' font-monospace'}`}>
+                        {value ?? 'Collecting...'}
+                      </strong>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </section>
           <h2 class="h4">Proxy throughput</h2>
           <p class="text-body-secondary">Average over the latest five-second sample, measured at the gateway socket.</p>
           <section class="row g-3 mb-4" aria-label="Proxy throughput">
-            {[
-              ['Upload (client to proxy)', status.traffic.uploadBytesPerSecond],
-              ['Download (proxy to client)', status.traffic.downloadBytesPerSecond],
-            ].map(([label, value]) => (
-              <div class="col-12 col-sm-6" key={label}>
-                <div class="card">
-                  <div class="card-body">
-                    <p>{label}</p>
-                    <strong class="fs-2">
-                      <Rate value={value} />
-                    </strong>
+            {lodash.map(
+              [
+                ['Upload (client to proxy)', status.traffic.uploadBytesPerSecond],
+                ['Download (proxy to client)', status.traffic.downloadBytesPerSecond],
+              ],
+              ([label, value]) => (
+                <div class="col-12 col-sm-6" key={label}>
+                  <div class="card">
+                    <div class="card-body">
+                      <p>{label}</p>
+                      <strong class="fs-2">
+                        <Rate value={value} />
+                      </strong>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </section>
           <button
             type="button"
@@ -540,7 +563,7 @@ function StatusContent({ user, subscriptionResource }) {
               ...(user.admin && status.blocklistAvailable ? ['Actions'] : []),
             ]}
           >
-            {clientGroups.map((group) => (
+            {lodash.map(clientGroups, (group) => (
               <Fragment key={group.ip}>
                 <tr>
                   <th scope="row" class="font-monospace">
@@ -559,7 +582,7 @@ function StatusContent({ user, subscriptionResource }) {
                   </td>
                   <td>{ipProvider(group.ipDetails)}</td>
                   <td>
-                    {group.protocolTransports.map((type) => (
+                    {lodash.map(group.protocolTransports, (type) => (
                       <div key={`${type.protocol}-${type.transport}`}>
                         <ConnectionType protocol={type.protocol} transport={type.transport} />
                       </div>
@@ -617,27 +640,30 @@ function StatusContent({ user, subscriptionResource }) {
                 {expandedIp === group.ip && (
                   <tr>
                     <td colSpan={clientColumns}>
-                      {group.ipDetails?.status === 'ready' && (
+                      {group.ipDetails?.status === IP_DETAILS_STATUS.READY && (
                         <dl class="row mb-3">
-                          {[
-                            ['Organization', group.ipDetails.organization],
-                            ['Timezone', group.ipDetails.timezone, true],
-                            ['Postal code', group.ipDetails.postal, true],
+                          {lodash.map(
                             [
-                              'Approximate coordinates',
-                              group.ipDetails.latitude !== null && group.ipDetails.longitude !== null
-                                ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}`
-                                : null,
-                              true,
+                              ['Organization', group.ipDetails.organization],
+                              ['Timezone', group.ipDetails.timezone, true],
+                              ['Postal code', group.ipDetails.postal, true],
+                              [
+                                'Approximate coordinates',
+                                group.ipDetails.latitude !== null && group.ipDetails.longitude !== null
+                                  ? `${group.ipDetails.latitude}, ${group.ipDetails.longitude}`
+                                  : null,
+                                true,
+                              ],
                             ],
-                          ].map(([label, value, technical]) => (
-                            <Fragment key={label}>
-                              <dt class="col-sm-3">{label}</dt>
-                              <dd class={value && technical ? 'col-sm-9 font-monospace' : 'col-sm-9'}>
-                                {value || 'Unknown'}
-                              </dd>
-                            </Fragment>
-                          ))}
+                            ([label, value, technical]) => (
+                              <Fragment key={label}>
+                                <dt class="col-sm-3">{label}</dt>
+                                <dd class={value && technical ? 'col-sm-9 font-monospace' : 'col-sm-9'}>
+                                  {value || 'Unknown'}
+                                </dd>
+                              </Fragment>
+                            ),
+                          )}
                         </dl>
                       )}
                       <Table
@@ -653,13 +679,13 @@ function StatusContent({ user, subscriptionResource }) {
                           'Open for (seconds)',
                         ]}
                       >
-                        {lodash
-                          .orderBy(
-                            status.clients.filter((client) => client.ip === group.ip),
+                        {lodash.map(
+                          lodash.orderBy(
+                            lodash.filter(status.clients, (client) => client.ip === group.ip),
                             ['connectedAt', 'connectionId'],
                             ['desc', 'asc'],
-                          )
-                          .map((client) => (
+                          ),
+                          (client) => (
                             <tr key={client.connectionId}>
                               <th scope="row" class="font-monospace text-break">
                                 {client.connectionId}
@@ -694,7 +720,8 @@ function StatusContent({ user, subscriptionResource }) {
                               </td>
                               <td class="font-monospace">{client.elapsedSeconds}</td>
                             </tr>
-                          ))}
+                          ),
+                        )}
                       </Table>
                     </td>
                   </tr>

@@ -1,7 +1,8 @@
-import pino from 'pino';
+import pino, { type DestinationStream, type Logger } from 'pino';
 import pretty from 'pino-pretty';
+import lodash from 'lodash';
 
-export function formatLogText(value) {
+export function formatLogText(value: unknown): string {
   return String(value).replace(
     // eslint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f-\u009f]/g,
@@ -9,17 +10,19 @@ export function formatLogText(value) {
   );
 }
 
-function formatFields(value, path) {
-  if (value !== null && typeof value === 'object') {
-    return Object.entries(value).flatMap(([key, child]) => formatFields(child, `${path}.${formatLogText(key)}`));
+function formatFields(value: unknown, path: string): string[] {
+  if (lodash.isObject(value)) {
+    return lodash.flatMap(lodash.toPairs(value), ([key, child]) =>
+      formatFields(child, `${path}.${formatLogText(key)}`),
+    );
   }
-  if (path.endsWith('.stack') && typeof value === 'string') {
-    return [`  ${path}:`, ...value.split(/\r?\n/).map((line) => `    ${formatLogText(line)}`)];
+  if (path.endsWith('.stack') && lodash.isString(value)) {
+    return [`  ${path}:`, ...lodash.map(value.split(/\r?\n/), (line) => `    ${formatLogText(line)}`)];
   }
   return [`  ${path}: ${formatLogText(value)}`];
 }
 
-export function createGatewayLogger(destination = pino.destination({ sync: false })) {
+export function createGatewayLogger(destination: DestinationStream = pino.destination({ sync: false })): Logger {
   return pino(
     {
       base: undefined,
@@ -44,10 +47,11 @@ export function createGatewayLogger(destination = pino.destination({ sync: false
       hideObject: true,
       errorLikeObjectKeys: [],
       messageFormat(log, messageKey) {
-        const fields = Object.entries(log)
-          .filter(([key]) => !['level', 'time', messageKey].includes(key))
-          .flatMap(([key, value]) => formatFields(value, formatLogText(key)));
-        return [log[messageKey] ?? '', ...fields].join('\n');
+        const fields = lodash.flatMap(
+          lodash.filter(lodash.toPairs(log), ([key]) => !lodash.includes(['level', 'time', messageKey], key)),
+          ([key, value]) => formatFields(value, formatLogText(key)),
+        );
+        return lodash.join([log[messageKey] ?? '', ...fields], '\n');
       },
     }),
   );

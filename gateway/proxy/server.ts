@@ -1,15 +1,50 @@
 import httpProxy from 'http-proxy-3';
 import lodash from 'lodash';
+import type { IncomingMessage, Server as HttpServer } from 'node:http';
+import type { Socket } from 'node:net';
+import type { RequestHandler } from 'express';
+import type { Logger } from 'pino';
 import { parsePort } from '../config';
 import { createTrafficMeter, protocols } from '../services';
-import { createGatewayHandler } from './gateway.ts';
-import { createTunnelHandler } from './tunnels.ts';
-import { activeTunnelIps, disconnectTunnelSockets } from './sockets.ts';
-import { logUpstreamTraffic } from './upstream-traffic.ts';
-import { createTunnelDiagnostics } from './diagnostics.ts';
-import { createGrpcGateway } from './grpc.ts';
-import { createHttpUpgradeGateway } from './httpupgrade.ts';
-import { createXhttpGateway } from './xhttp.ts';
+import type { TrustProxy, TrafficMeter, TrafficMeasurement } from '../services';
+import type { ConnectionSnapshotPayload } from '../database';
+import type { Blocklist } from '../shared';
+import { CLOSE_REASON, TRANSPORT } from '../shared';
+import {
+  createGatewayHandler,
+  type GatewayHandlerOptions,
+  SocketRecords,
+  TransportConnection,
+  TunnelAuthorizer,
+  TunnelSocketsMap,
+} from './index.ts';
+import {
+  createTunnelHandler,
+  activeTunnelIps,
+  disconnectTunnelSockets,
+  logUpstreamTraffic,
+  createTunnelDiagnostics,
+  createGrpcGateway,
+  createHttpUpgradeGateway,
+  createXhttpGateway,
+} from './index.ts';
+
+export type GatewayProxyOptions = {
+  upstreamHost: string;
+  ports: Record<string, string | number>;
+  blocklist: Blocklist;
+  logger: Logger;
+  trustCloudflareHeaders?: boolean | 'auto';
+  trustProxy?: TrustProxy;
+  logTraffic?: boolean;
+  tunnelDiagnostics?: boolean;
+  onDiagnosticsChange?: () => void;
+  formatConnectionSnapshot: (snapshot: ConnectionSnapshotPayload) => Promise<string> | string;
+};
+
+export type GatewayProxy = ReturnType<typeof createGatewayProxy>;
+
+type TransportServerOptions = { tunnels: TunnelAuthorizer; upstreamPorts?: Record<string, number> };
 
 export function createGatewayProxy({
   upstreamHost,
@@ -22,32 +57,34 @@ export function createGatewayProxy({
   tunnelDiagnostics = false,
   onDiagnosticsChange,
   formatConnectionSnapshot,
-}) {
-  const routes = new Map(
+}: GatewayProxyOptions) {
+  const routes = new Map<string, string>(
     lodash.map(lodash.toPairs(ports), ([protocol, port]) => [
       `/${protocol}`,
       `http://${upstreamHost}:${parsePort(port, `/${protocol} upstream port`)}`,
     ]),
   );
-  const sockets = new Map();
-  const tunnelSockets = new Map();
-  const wsConnections = new WeakMap();
-  const measurements = new WeakMap();
-  const grpcTraffic = logTraffic ? new Map(protocols.map((protocol) => [protocol, createTrafficMeter()])) : null;
-  const transportTraffic = logTraffic ? new Map() : null;
-  function transportMeters(transport) {
+  const sockets: SocketRecords = new Map();
+  const tunnelSockets: TunnelSocketsMap = new Map();
+  const wsConnections = new WeakMap<IncomingMessage, TransportConnection>();
+  const measurements = new WeakMap<TransportConnection, TrafficMeasurement>();
+  const protocolMeters = (): Map<string, TrafficMeter> =>
+    new Map(lodash.map(protocols, (protocol): [string, TrafficMeter] => [protocol, createTrafficMeter()]));
+  const grpcTraffic = logTraffic ? protocolMeters() : null;
+  const transportTraffic: Map<string, Map<string, TrafficMeter>> | null = logTraffic ? new Map() : null;
+  function transportMeters(transport: string): Map<string, TrafficMeter> | null {
     if (!transportTraffic) return null;
-    const meters = new Map(protocols.map((protocol) => [protocol, createTrafficMeter()]));
+    const meters = protocolMeters();
     transportTraffic.set(transport, meters);
     return meters;
   }
   const proxy = httpProxy.createProxyServer({ ws: true, xfwd: true, changeOrigin: false });
   const diagnostics = createTunnelDiagnostics({ enabled: tunnelDiagnostics, logger, onChange: onDiagnosticsChange });
-  let stopUpstreamTraffic;
-  let stopEventLoopDiagnostics;
-  let grpcGateway;
-  let httpUpgradeGateway;
-  let xhttpGateway;
+  let stopUpstreamTraffic: (() => void) | undefined;
+  let stopEventLoopDiagnostics: (() => void) | undefined;
+  let grpcGateway: ReturnType<typeof createGrpcGateway> | undefined;
+  let httpUpgradeGateway: ReturnType<typeof createHttpUpgradeGateway> | undefined;
+  let xhttpGateway: ReturnType<typeof createXhttpGateway> | undefined;
 
   proxy.on('proxyReqWs', (request, incomingRequest) => {
     wsConnections.get(incomingRequest)?.diagnostics?.request(request);
@@ -69,18 +106,18 @@ export function createGatewayProxy({
 
   return {
     diagnosticsSnapshot: diagnostics.snapshot,
-    disconnectTunnel: (id, reason, transport, protocol) =>
+    disconnectTunnel: (id: string, reason?: string, transport?: string, protocol?: string) =>
       disconnectTunnelSockets(tunnelSockets, id, reason, transport, protocol),
-    listTunnelIps: (id) => lodash.sortBy([...activeTunnelIps(tunnelSockets, id)]),
+    listTunnelIps: (id: string): string[] => lodash.sortBy([...activeTunnelIps(tunnelSockets, id)]),
     blocklist: {
       list: blocklist.list,
-      async block(value) {
+      async block(value: unknown): Promise<string> {
         const ip = await blocklist.block(value);
         let disconnected = 0;
         for (const [socket, connection] of sockets) {
           if (connection?.client.ip === ip && !socket.destroyed) {
             connection.blocked = true;
-            connection.diagnostics?.gatewayClose('ip_blocked');
+            connection.diagnostics?.gatewayClose(CLOSE_REASON.IP_BLOCKED);
             socket.destroy();
             disconnected += 1;
           }
@@ -88,13 +125,16 @@ export function createGatewayProxy({
         logger.warn({ ip, disconnected }, 'Gateway IP blocked');
         return ip;
       },
-      async unblock(value) {
+      async unblock(value: unknown): Promise<string> {
         const ip = await blocklist.unblock(value);
         logger.info({ ip }, 'Gateway IP unblocked');
         return ip;
       },
     },
-    createHandler: (app, { tunnels } = {}) =>
+    createHandler: (
+      app: RequestHandler,
+      { tunnels }: { tunnels?: GatewayHandlerOptions['tunnels'] } = {},
+    ): ReturnType<typeof createGatewayHandler> =>
       createGatewayHandler({
         app,
         routes,
@@ -104,7 +144,7 @@ export function createGatewayProxy({
         trustProxy,
         trustCloudflareHeaders,
       }),
-    createGrpcServer({ tunnels, upstreamPorts }) {
+    createGrpcServer({ tunnels, upstreamPorts }: TransportServerOptions) {
       grpcGateway = createGrpcGateway({
         upstreamHost,
         upstreamPorts,
@@ -121,7 +161,7 @@ export function createGatewayProxy({
       });
       return grpcGateway.server;
     },
-    createHttpUpgradeServer({ tunnels, upstreamPorts }) {
+    createHttpUpgradeServer({ tunnels, upstreamPorts }: TransportServerOptions) {
       httpUpgradeGateway = createHttpUpgradeGateway({
         upstreamHost,
         upstreamPorts,
@@ -133,12 +173,12 @@ export function createGatewayProxy({
         diagnostics,
         trustProxy,
         trustCloudflareHeaders,
-        traffic: transportMeters('httpupgrade'),
+        traffic: transportMeters(TRANSPORT.HTTPUPGRADE),
         measurements,
       });
       return httpUpgradeGateway.server;
     },
-    createXhttpServer({ tunnels, upstreamPorts }) {
+    createXhttpServer({ tunnels, upstreamPorts }: TransportServerOptions) {
       xhttpGateway = createXhttpGateway({
         upstreamHost,
         upstreamPorts,
@@ -150,12 +190,12 @@ export function createGatewayProxy({
         diagnostics,
         trustProxy,
         trustCloudflareHeaders,
-        traffic: transportMeters('xhttp'),
+        traffic: transportMeters(TRANSPORT.XHTTP),
         measurements,
       });
       return xhttpGateway.server;
     },
-    attach(server, { tunnels }) {
+    attach(server: HttpServer, { tunnels }: { tunnels: TunnelAuthorizer }) {
       stopEventLoopDiagnostics = diagnostics.watchEventLoop();
       if (logTraffic) {
         stopUpstreamTraffic = logUpstreamTraffic(proxy, logger, routes.keys(), {
@@ -183,7 +223,7 @@ export function createGatewayProxy({
           diagnostics,
         }),
       );
-      server.on('connection', (socket) => {
+      server.on('connection', (socket: Socket) => {
         sockets.set(socket, null);
         socket.once('close', () => sockets.delete(socket));
       });
@@ -192,7 +232,7 @@ export function createGatewayProxy({
       stopUpstreamTraffic?.();
       stopEventLoopDiagnostics?.();
       for (const [socket, connection] of sockets) {
-        connection?.diagnostics?.gatewayClose('gateway_shutdown');
+        connection?.diagnostics?.gatewayClose(CLOSE_REASON.GATEWAY_SHUTDOWN);
         socket.destroy();
       }
       grpcGateway?.stop();

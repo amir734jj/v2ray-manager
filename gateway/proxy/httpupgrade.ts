@@ -1,23 +1,25 @@
-import { createServer, request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import lodash from 'lodash';
+import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { parsePort } from '../config';
-import { clientAddress, httpUpgradeProtocolPorts, MAX_USER_AGENT_LENGTH, trackConnection } from '../services';
-import { parseTunnelPath } from './paths.ts';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
+import { clientAddress, httpUpgradeProtocolPorts, errorCode } from '../services';
 
-const statusLines = {
-  403: '403 Forbidden',
-  404: '404 Not Found',
-  426: '426 Upgrade Required',
-  429: '429 Too Many Requests',
-  502: '502 Bad Gateway',
-  503: '503 Service Unavailable',
-};
+import { REJECTION_REASON, TRANSPORT } from '../shared';
+import { parseTunnelPath, checkTunnelIp } from './index.ts';
 
-function reject(socket, status, body = '') {
-  if (socket.destroyed) return;
-  socket.end(`HTTP/1.1 ${statusLines[status]}\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
-}
+import {
+  recordTunnelRejection,
+  registerTransportConnection,
+  userAgentOf,
+  writeTunnelRejection as reject,
+  type TunnelRejectionError,
+  TransportConnection,
+  TransportGatewayOptions,
+  TunnelAttempt,
+  TunnelClient,
+} from './index.ts';
 
 export function createHttpUpgradeGateway({
   upstreamHost,
@@ -32,31 +34,31 @@ export function createHttpUpgradeGateway({
   trustCloudflareHeaders,
   traffic,
   measurements,
-}) {
+}: TransportGatewayOptions) {
   const server = createServer((request, response) => {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
     if (request.method === 'GET' && path === '/healthz') {
       response.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n');
       return;
     }
     response.writeHead(parseTunnelPath(path) ? 426 : 404, { connection: 'close' }).end();
   });
-  const active = new Set();
+  const active = new Set<Duplex>();
 
-  server.on('upgrade', (request, socket, head) => {
-    const attempt = { connectionId: randomUUID(), transport: 'httpupgrade' };
-    let connection;
-    let upstream;
-    let timer;
+  server.on('upgrade', (request: IncomingMessage, socket: Socket, head: Buffer) => {
+    const attempt: TunnelAttempt = { connectionId: randomUUID(), transport: TRANSPORT.HTTPUPGRADE };
+    let connection: TransportConnection | undefined;
+    let upstream: { destroy(): unknown } | undefined;
+    let timer: NodeJS.Timeout | undefined;
     let failed = false;
 
-    function fail(error) {
+    function fail(error: unknown) {
       if (failed || connection?.blocked) return;
       failed = true;
       clearTimeout(timer);
       connection?.fail();
       connection?.diagnostics?.proxyError(error);
-      logger.error({ ...attempt, errorCode: error.code }, 'Gateway HTTPUpgrade upstream failed');
+      logger.error({ ...attempt, errorCode: errorCode(error) }, 'Gateway HTTPUpgrade upstream failed');
       reject(socket, 502, 'Bad Gateway\n');
       socket.destroy();
       upstream?.destroy();
@@ -65,49 +67,47 @@ export function createHttpUpgradeGateway({
     socket.on('error', (error) => {
       if (connection?.blocked) return;
       connection?.fail();
-      logger.warn({ ...attempt, errorCode: error.code }, 'Gateway HTTPUpgrade client socket error');
+      logger.warn({ ...attempt, errorCode: errorCode(error) }, 'Gateway HTTPUpgrade client socket error');
     });
     try {
-      const path = new URL(request.url, 'http://localhost').pathname;
+      const path = new URL(request.url ?? '/', 'http://localhost').pathname;
       const parsed = parseTunnelPath(path);
       if (!parsed || request.method !== 'GET' || request.headers.upgrade?.toLowerCase() !== 'websocket') {
-        diagnostics.rejected(attempt, 404, 'unknown_httpupgrade_tunnel');
+        diagnostics.rejected(attempt, 404, REJECTION_REASON.UNKNOWN_HTTPUPGRADE_TUNNEL);
         reject(socket, 404);
         return;
       }
       attempt.protocol = parsed.protocol;
-      const tunnel = tunnels.authorize(path, 'httpupgrade');
+      const tunnel = tunnels.authorize(path, TRANSPORT.HTTPUPGRADE);
       if (socket.destroyed) return;
       if (!tunnel) {
-        diagnostics.rejected(attempt, 403, 'credential_unavailable');
+        diagnostics.rejected(attempt, 403, REJECTION_REASON.CREDENTIAL_UNAVAILABLE);
         reject(socket, 403);
         return;
       }
       const metadata = clientAddress(request, { trustProxy, trustCloudflareHeaders, logger });
       Object.assign(attempt, metadata, { tunnelId: tunnel.id, subscriptionName: tunnel.name });
       checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
-      const userAgent = request.headers['user-agent'];
-      const client = {
-        ...attempt,
-        connectedAt: new Date().toISOString(),
-        userAgent:
-          typeof userAgent === 'string' ? userAgent.trim().slice(0, MAX_USER_AGENT_LENGTH) || 'Unknown' : 'Unknown',
-      };
-      connection = {
-        client,
-        blocked: false,
-        fail: trackConnection('httpupgrade', tunnel.protocol, socket, { ...client, bufferedBytes: head.length }),
-        diagnostics: diagnostics.track(socket, client, head.length),
-      };
-      sockets.set(socket, connection);
+      const activeConnection = registerTransportConnection({
+        transport: TRANSPORT.HTTPUPGRADE,
+        protocol: tunnel.protocol,
+        attempt: attempt as TunnelClient,
+        tracked: socket,
+        sockets,
+        tunnelSockets,
+        diagnostics,
+        traffic,
+        measurements,
+        bufferedBytes: head.length,
+        userAgent: userAgentOf(request.headers['user-agent'], { trim: true }),
+      });
+      connection = activeConnection;
       active.add(socket);
       socket.once('close', () => {
-        sockets.delete(socket);
         active.delete(socket);
         clearTimeout(timer);
         upstream?.destroy();
       });
-      trackTunnelSocket(tunnelSockets, socket, connection);
 
       const port = parsePort(tunnel.upstreamPort ?? upstreamPorts[tunnel.protocol], 'HTTPUpgrade upstream port');
       const upstreamRequest = httpRequest({
@@ -117,11 +117,12 @@ export function createHttpUpgradeGateway({
         path: `/${tunnel.protocol}`,
         headers: { host: request.headers.host ?? upstreamHost, connection: 'Upgrade', upgrade: 'websocket' },
       });
-      connection.diagnostics?.request(upstreamRequest);
+      activeConnection.diagnostics?.request(upstreamRequest);
       const meter = traffic?.get(tunnel.protocol);
       upstreamRequest.once('socket', (upstreamSocket) => {
         upstream = upstreamSocket;
-        if (meter) measurements.set(connection, meter.track(upstreamSocket, 0, true));
+        const measurement = meter?.track(upstreamSocket, 0, true);
+        if (meter && measurement && measurements) measurements.set(activeConnection, measurement);
       });
       timer = setTimeout(
         () =>
@@ -149,15 +150,15 @@ export function createHttpUpgradeGateway({
           upstreamSocket.destroy();
           return;
         }
-        const headers = [];
+        const headers: string[] = [];
         for (let index = 0; index < response.rawHeaders.length; index += 2) {
           headers.push(`${response.rawHeaders[index]}: ${response.rawHeaders[index + 1]}\r\n`);
         }
-        socket.write(`HTTP/1.1 ${response.statusCode} ${response.statusMessage}\r\n${headers.join('')}\r\n`);
+        socket.write(`HTTP/1.1 ${response.statusCode} ${response.statusMessage}\r\n${lodash.join(headers, '')}\r\n`);
         if (upstreamHead.length) socket.write(upstreamHead);
         if (head.length) upstreamSocket.write(head);
         upstreamSocket.on('error', (error) => {
-          connection.diagnostics?.proxyError(error);
+          activeConnection.diagnostics?.proxyError(error);
           socket.destroy();
         });
         upstreamSocket.once('close', () => socket.destroy());
@@ -167,13 +168,16 @@ export function createHttpUpgradeGateway({
       upstreamRequest.end();
     } catch (error) {
       clearTimeout(timer);
-      const status = error.reason ? error.status : 503;
-      const details = { activeIpCount: error.activeIpCount, maxConcurrentIps: error.maxConcurrentIps };
-      diagnostics.rejected(attempt, status, error.reason ?? 'authorization_or_proxy_failure', details);
-      if (error.reason) logger.warn({ ...attempt, ...details }, error.message);
-      else logger.error({ ...attempt, errorCode: error.code }, 'Gateway HTTPUpgrade authorization or proxy failed');
-      connection?.fail();
-      reject(socket, status, error.reason === 'ip_blocked' ? 'Blocked\n' : '');
+      const failure = error as TunnelRejectionError;
+      const status = recordTunnelRejection({
+        error: failure,
+        attempt,
+        diagnostics,
+        logger,
+        connection,
+        logMessage: 'Gateway HTTPUpgrade authorization or proxy failed',
+      });
+      reject(socket, status, failure.reason === REJECTION_REASON.IP_BLOCKED ? 'Blocked\n' : '');
       upstream?.destroy();
     }
   });

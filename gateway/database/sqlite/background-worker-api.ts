@@ -1,3 +1,5 @@
+import type { DestinationSummaryStatus } from '../../shared';
+
 export type SerializedError = {
   name?: string;
   message: string;
@@ -87,7 +89,7 @@ export type DestinationSummaryCategory = {
 };
 
 export type DestinationSummary = {
-  status: string;
+  status: DestinationSummaryStatus;
   sentence: string;
   domainCount: number;
   retentionHours: number;
@@ -170,7 +172,11 @@ export type BackgroundWorkerApi = {
     resetId?: string,
   ): Promise<WorkerResult<TrafficSnapshot>>;
   removeTraffic(id: string): Promise<WorkerResult<TrafficSnapshot>>;
-  history(ids: string[], range: string, options?: { breakdown?: boolean }): Promise<WorkerResult<TrafficHistoryResult>>;
+  history(
+    ids: string[],
+    range: string | undefined,
+    options?: { breakdown?: boolean },
+  ): Promise<WorkerResult<TrafficHistoryResult>>;
   recordResourceSample(sample: ResourceSample): Promise<WorkerResult<void>>;
   readResourceHistory(range: string): Promise<WorkerResult<ResourceHistoryResult>>;
   recordActivity(observations: ActivityObservation[]): Promise<WorkerResult<[string, ActivityEntry][]>>;

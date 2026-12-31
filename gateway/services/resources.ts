@@ -1,14 +1,20 @@
 import { cpuUsage, memoryUsage } from 'node:process';
 
+type ResourceMeterOptions = {
+  now?: () => number;
+  readCpu?: typeof cpuUsage;
+  readMemory?: typeof memoryUsage;
+};
+
 export function createResourceMeter({
   now = () => performance.now(),
   readCpu = cpuUsage,
   readMemory = memoryUsage,
-} = {}) {
+}: ResourceMeterOptions = {}) {
   let previousCpu = readCpu();
   let sampledAt = now();
-  let intervalSeconds = null;
-  let cpuPercent = null;
+  let intervalSeconds: number | null = null;
+  let cpuPercent: number | null = null;
 
   function sample() {
     const currentTime = now();

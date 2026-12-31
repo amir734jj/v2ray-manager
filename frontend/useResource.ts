@@ -1,7 +1,13 @@
 import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
-import { RealtimeContext } from './realtime.ts';
+import { REALTIME_RESOURCE } from '@v2ray-manager/gateway/shared';
+import { DateTime } from 'luxon';
+import { RealtimeContext } from '.';
 
-const resources = { '/api/status.tson': 'status', '/api/users': 'users', '/api/connections': 'connections' };
+const resources = {
+  '/api/status.tson': REALTIME_RESOURCE.STATUS,
+  '/api/users': REALTIME_RESOURCE.USERS,
+  '/api/connections': REALTIME_RESOURCE.CONNECTIONS,
+};
 
 export function useResource(path) {
   const socket = useContext(RealtimeContext);
@@ -27,7 +33,7 @@ export function useResource(path) {
       setData(message.data);
       setError('');
       setLoading(false);
-      setLastUpdatedAt(new Date().toISOString());
+      setLastUpdatedAt(DateTime.now().toUTC().toISO()!);
     }
     function resourceError(message) {
       if (message.resource !== resource) return;

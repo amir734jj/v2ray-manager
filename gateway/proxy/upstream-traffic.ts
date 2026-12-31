@@ -1,19 +1,53 @@
 import lodash from 'lodash';
-import { createTrafficMeter, formatLogText } from '../services';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { ProxyServer } from 'http-proxy-3';
+import type { Logger } from 'pino';
+import { createTrafficMeter, formatLogText, type TrafficMeter, type TrafficMeasurement } from '../services';
+import type { ConnectionSnapshotPayload } from '../database';
+import type { TransportConnection, TunnelSocketsMap } from './index.ts';
+import { TRANSPORT, UNKNOWN } from '../shared';
+
+export type UpstreamTrafficOptions = {
+  tunnelSockets: TunnelSocketsMap;
+  wsConnections: WeakMap<IncomingMessage, TransportConnection>;
+  measurements?: WeakMap<TransportConnection, TrafficMeasurement>;
+  grpcTraffic?: Map<string, TrafficMeter> | null;
+  transportTraffic?: Map<string, Map<string, TrafficMeter>> | null;
+  formatSnapshot: (snapshot: ConnectionSnapshotPayload) => Promise<string> | string;
+};
+
+type ConnectionGroup = {
+  subscription: string;
+  ip: string;
+  protocols: Set<string>;
+  tunnels: number;
+  sampled: number;
+  upload: number;
+  download: number;
+};
 
 export function logUpstreamTraffic(
-  proxy,
-  logger,
-  paths,
-  { tunnelSockets, wsConnections, measurements = new WeakMap(), grpcTraffic, transportTraffic, formatSnapshot },
+  proxy: ProxyServer,
+  logger: Logger,
+  paths: Iterable<string>,
+  {
+    tunnelSockets,
+    wsConnections,
+    measurements = new WeakMap(),
+    grpcTraffic,
+    transportTraffic,
+    formatSnapshot,
+  }: UpstreamTrafficOptions,
 ) {
-  const meters = new Map(lodash.map([...paths], (path) => [path, createTrafficMeter({ upstream: true })]));
+  const meters = new Map<string, TrafficMeter>(
+    lodash.map(Array.from(paths), (path): [string, TrafficMeter] => [path, createTrafficMeter({ upstream: true })]),
+  );
   let formatting = false;
-  let pendingSnapshot = null;
+  let pendingSnapshot: ConnectionSnapshotPayload | null = null;
   let lagging = false;
   let stopped = false;
 
-  function formatted(snapshot) {
+  function formatted(snapshot: ConnectionSnapshotPayload) {
     if (stopped) return;
     formatting = true;
     Promise.resolve()
@@ -37,7 +71,7 @@ export function logUpstreamTraffic(
       );
   }
 
-  function format(snapshot) {
+  function format(snapshot: ConnectionSnapshotPayload) {
     if (formatting) {
       if (pendingSnapshot && !lagging) {
         logger.warn('Connection snapshot formatter is behind; intermediate snapshots are being coalesced');
@@ -48,19 +82,19 @@ export function logUpstreamTraffic(
     }
     formatted(snapshot);
   }
-  const onRequest = (request, incomingRequest) => {
-    const traffic = meters.get(incomingRequest.url);
+  const onRequest = (request: ClientRequest, incomingRequest: IncomingMessage) => {
+    const traffic = meters.get(incomingRequest.url ?? '');
     if (!traffic) throw new Error('Unknown upstream traffic route');
     // Measure before the handshake is written, including failed upstream attempts.
     request.once('socket', (socket) => {
       const measurement = traffic.track(socket, 0, true);
       const connection = wsConnections.get(incomingRequest);
-      if (connection) measurements.set(connection, measurement);
+      if (connection && measurement) measurements.set(connection, measurement);
     });
   };
   proxy.on('proxyReqWs', onRequest);
   const timer = setInterval(() => {
-    const protocols = [];
+    const protocols: ConnectionSnapshotPayload['protocols'] = [];
     for (const [path, traffic] of meters) {
       traffic.sample();
       protocols.push({ protocol: path.slice(1), tunnels: 0, ...traffic.snapshot() });
@@ -77,40 +111,43 @@ export function logUpstreamTraffic(
         protocols.push({ protocol: `${protocol}/${transport}`, tunnels: 0, ...traffic.snapshot() });
       }
     }
-    const groups = new Map();
-    const subscriptions = new Set();
-    const ips = new Set();
+    const groups = new Map<string, ConnectionGroup>();
+    const subscriptions = new Set<string>();
+    const ips = new Set<string>();
     for (const [id, sockets] of tunnelSockets) {
       for (const [socket, connection] of sockets) {
         if (!socket.destroyed && !connection.blocked) {
           const { ip, protocol, subscriptionName } = connection.client;
           const { transport } = connection.client;
           const label =
-            transport === 'grpc' || transportTraffic?.has(transport) ? `${protocol}/${transport}` : protocol;
+            transport === TRANSPORT.GRPC || transportTraffic?.has(transport ?? '')
+              ? `${protocol}/${transport}`
+              : protocol;
           const key = `${id}:${ip}`;
-          if (!groups.has(key)) {
-            groups.set(key, {
+          let group = groups.get(key);
+          if (!group) {
+            group = {
               subscription: subscriptionName ? formatLogText(subscriptionName) : 'Unnamed subscription',
-              ip: ip ?? 'unknown',
+              ip: ip ?? UNKNOWN,
               protocols: new Set(),
               tunnels: 0,
               sampled: 0,
               upload: 0,
               download: 0,
-            });
+            };
+            groups.set(key, group);
           }
-          const group = groups.get(key);
-          group.protocols.add(label);
+          group.protocols.add(label ?? UNKNOWN);
           group.tunnels += 1;
           subscriptions.add(id);
           if (ip) ips.add(ip);
-          const stats = protocols.find((row) => row.protocol === label);
+          const stats = lodash.find(protocols, (row) => row.protocol === label);
           if (stats) stats.tunnels += 1;
           const measurement = measurements.get(connection)?.snapshot();
           if (measurement?.intervalSeconds != null) {
             group.sampled += 1;
-            group.upload += measurement.uploadBytesPerSecond;
-            group.download += measurement.downloadBytesPerSecond;
+            group.upload += measurement.uploadBytesPerSecond ?? 0;
+            group.download += measurement.downloadBytesPerSecond ?? 0;
           }
         }
       }

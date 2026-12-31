@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
 import uPlot from 'uplot';
-import { api, errorMessage } from '..';
+import { RESOURCE_RANGE } from '@v2ray-manager/gateway/shared';
+import { api, errorMessage, formatSeconds, secondsToJsDate } from '..';
 
 const ranges = [
-  ['5m', 'Last 5 minutes'],
-  ['15m', 'Last 15 minutes'],
-  ['1h', 'Last hour'],
-  ['6h', 'Last 6 hours'],
-  ['24h', 'Last 24 hours'],
+  [RESOURCE_RANGE.M5, 'Last 5 minutes'],
+  [RESOURCE_RANGE.M15, 'Last 15 minutes'],
+  [RESOURCE_RANGE.H1, 'Last hour'],
+  [RESOURCE_RANGE.H6, 'Last 6 hours'],
+  [RESOURCE_RANGE.H24, 'Last 24 hours'],
 ];
 const metrics = [
   { key: 'openClientSockets', label: 'Open client sockets', format: (value) => value.toLocaleString() },
@@ -34,8 +36,8 @@ const metrics = [
   },
 ];
 
-function plotData(points) {
-  return [points.map((point) => point.timestamp / 1000), points.map((point) => point.value)];
+function plotData(points): [number[], number[]] {
+  return [lodash.map(points, (point) => point.timestamp / 1000), lodash.map(points, (point) => point.value)];
 }
 
 function ResourcePlot({ metric, series, history }) {
@@ -51,7 +53,7 @@ function ResourcePlot({ metric, series, history }) {
       {
         width: Math.max(1, container.current.clientWidth),
         height: 190,
-        tzDate: (timestamp) => new Date(timestamp * 1000),
+        tzDate: secondsToJsDate,
         scales: { x: { time: true } },
         axes: [
           { stroke: color, font: tickFont, grid: { stroke: 'rgba(128, 128, 128, 0.2)' } },
@@ -60,11 +62,11 @@ function ResourcePlot({ metric, series, history }) {
             font: tickFont,
             grid: { stroke: 'rgba(128, 128, 128, 0.2)' },
             size: 90,
-            values: (_plot, values) => values.map(metric.format),
+            values: (_plot, values) => lodash.map(values, (value) => metric.format(value)),
           },
         ],
         series: [
-          { label: 'Time', value: (_plot, value) => (value == null ? '—' : new Date(value * 1000).toLocaleString()) },
+          { label: 'Time', value: (_plot, value) => (value == null ? '—' : formatSeconds(value)) },
           {
             label: metric.label,
             stroke: '#6ea8fe',
@@ -167,7 +169,7 @@ function ResourceChart({ metric, history }) {
 }
 
 export default function ResourceCharts() {
-  const [range, setRange] = useState('1h');
+  const [range, setRange] = useState<string>(RESOURCE_RANGE.H1);
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -221,7 +223,7 @@ export default function ResourceCharts() {
           value={range}
           onChange={(event) => setRange(event.currentTarget.value)}
         >
-          {ranges.map(([value, label]) => (
+          {lodash.map(ranges, ([value, label]) => (
             <option value={value} key={value}>
               {label}
             </option>
@@ -250,7 +252,7 @@ export default function ResourceCharts() {
       )}
       {history && (
         <div class="row g-3">
-          {metrics.map((metric) => (
+          {lodash.map(metrics, (metric) => (
             <ResourceChart key={metric.key} metric={metric} history={history} />
           ))}
         </div>

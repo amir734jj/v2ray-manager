@@ -1,11 +1,38 @@
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import lodash from 'lodash';
+import { DateTime } from 'luxon';
+import type { Logger } from 'pino';
+import { errorCode, originalErrorCode } from './index.ts';
+import { COLLECTION_STATUS, type CollectionStatus } from '../shared';
+import type { DestinationObservation } from '../database';
 
 const MAX_PENDING = 10000;
 
-export function parseDestination(message) {
-  if (typeof message !== 'string' || message.length > 4096) return null;
+export type DestinationLogStream = {
+  on(event: 'metadata', listener: () => void): DestinationLogStream;
+  on(event: 'data', listener: (response: { message?: unknown }) => void): DestinationLogStream;
+  on(event: 'error', listener: (error: unknown) => void): DestinationLogStream;
+  on(event: 'end', listener: () => void): DestinationLogStream;
+  cancel(): void;
+};
+
+export type DestinationStore = {
+  record: (observations: DestinationObservation[], ids: string[]) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+};
+
+export type DestinationMonitorOptions = {
+  api: { followLogs: () => DestinationLogStream };
+  store: DestinationStore;
+  listIds: () => Promise<string[]>;
+  logger: Logger;
+  onChange: () => void;
+  clock?: () => number;
+};
+
+export function parseDestination(message: unknown): { connectionId: string; domain: string } | null {
+  if (!lodash.isString(message) || message.length > 4096) return null;
   const match =
     /^\S+ accepted (?:tcp|udp):([^\s:]+):([0-9]{1,5})(?: \[[^\]\r\n]*\])? email: connection-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(
       message,
@@ -23,27 +50,34 @@ export function parseDestination(message) {
   return { connectionId: match[3], domain };
 }
 
-export function createDestinationMonitor({ api, store, listIds, logger, onChange, clock = Date.now }) {
-  let pending = new Map();
-  let stream;
-  let retry;
+export function createDestinationMonitor({
+  api,
+  store,
+  listIds,
+  logger,
+  onChange,
+  clock = () => DateTime.now().toMillis(),
+}: DestinationMonitorOptions) {
+  let pending = new Map<string, DestinationObservation>();
+  let stream: DestinationLogStream | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let stopping = false;
   let connected = false;
-  let streamError = null;
-  let storageError = null;
+  let streamError: string | null = null;
+  let storageError: string | null = null;
   let overflow = false;
   let previousOverflow = false;
-  let pendingFlush = null;
-  const removedIds = new Set();
+  let pendingFlush: Promise<void> | null = null;
+  const removedIds = new Set<string>();
 
-  function failed(error) {
+  function failed(error?: unknown) {
     if (stopping || retry) return;
     const failedStream = stream;
     stream = undefined;
     connected = false;
     streamError =
       'Domain collection is unavailable; recent destinations may be incomplete. Check V2Ray LoggerService and gateway logs.';
-    logger.warn({ errorCode: error?.code }, 'V2Ray destination log stream disconnected');
+    logger.warn({ errorCode: errorCode(error) }, 'V2Ray destination log stream disconnected');
     retry = setTimeout(() => {
       retry = undefined;
       connect();
@@ -86,27 +120,25 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
     start: connect,
     stop() {
       stopping = true;
-      clearTimeout(retry);
+      if (retry) clearTimeout(retry);
       stream?.cancel();
     },
-    status() {
-      let status = connected ? 'ready' : 'loading';
-      if (streamError || storageError || overflow || previousOverflow) status = 'error';
+    status(): { status: CollectionStatus; error: string | null } {
+      let status: CollectionStatus = connected ? COLLECTION_STATUS.READY : COLLECTION_STATUS.LOADING;
+      if (streamError || storageError || overflow || previousOverflow) status = COLLECTION_STATUS.ERROR;
+      const errors = [
+        streamError,
+        storageError,
+        overflow || previousOverflow
+          ? 'Some domain observations were dropped because the collection buffer was full.'
+          : null,
+      ];
       return {
         status,
-        error:
-          lodash
-            .compact([
-              streamError,
-              storageError,
-              overflow || previousOverflow
-                ? 'Some domain observations were dropped because the collection buffer was full.'
-                : null,
-            ])
-            .join(' ') || null,
+        error: lodash.join(lodash.compact(errors), ' ') || null,
       };
     },
-    flush() {
+    flush(): Promise<void> {
       if (pendingFlush) return pendingFlush;
       pendingFlush = flush().finally(() => {
         pendingFlush = null;
@@ -114,7 +146,7 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
       });
       return pendingFlush;
     },
-    async remove(id) {
+    async remove(id: string): Promise<void> {
       removedIds.add(id);
       for (const [key, observation] of pending) {
         if (observation.connectionId === id) pending.delete(key);
@@ -124,7 +156,7 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
     },
   };
 
-  async function flush() {
+  async function flush(): Promise<void> {
     const batch = pending;
     pending = new Map();
     const dropped = overflow;
@@ -143,7 +175,10 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
       storageError =
         'Recent destinations could not be saved; displayed history may be stale. Check gateway logs and the SQLite store.';
       logger.warn(
-        { errorName: error.name, errorCode: error.original?.code ?? error.code },
+        {
+          errorName: lodash.isError(error) ? error.name : undefined,
+          errorCode: originalErrorCode(error) ?? errorCode(error),
+        },
         'Destination persistence failed',
       );
       for (const [key, observation] of batch) {

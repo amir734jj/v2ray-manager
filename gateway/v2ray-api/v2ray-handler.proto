@@ -71,24 +71,8 @@ message ShadowsocksAccount {
 }
 message ShadowsocksServerConfig { User user = 2; }
 
-// StatsService uses the same wire fields, with its own gRPC service path.
-message QueryStatsRequest {
-  string pattern = 1;
-  bool reset = 2;
+service HandlerService {
+  rpc AlterInbound(AlterInboundRequest) returns (AlterInboundResponse);
+  rpc AddInbound(AddInboundRequest) returns (AddInboundResponse);
+  rpc RemoveInbound(RemoveInboundRequest) returns (RemoveInboundResponse);
 }
-message StatCounter {
-  string name = 1;
-  int64 value = 2;
-}
-message QueryStatsResponse { repeated StatCounter stat = 1; }
-message SysStatsRequest {}
-// Wire fields from V2Fly's SysStatsResponse (Go runtime MemStats).
-message SysStatsResponse {
-  uint64 alloc = 3; // Alloc: Go heap in use
-  uint64 sys = 5;   // Sys: memory obtained from the OS
-  uint32 uptime = 10;
-}
-
-// LoggerService uses its own package and a server-streaming RPC.
-message FollowLogRequest {}
-message FollowLogResponse { string message = 1; }

@@ -1,35 +1,53 @@
-import lodash from 'lodash';
 import createError from 'http-errors';
+import lodash from 'lodash';
 import { isPublicIp } from '../services';
+import { CLOSE_REASON, REJECTION_REASON } from '../shared';
+import type { TransportConnection, TransportSocket, TunnelSocketsMap } from './index.ts';
 
-export function isIpLimitReached(ips, ip, maxConcurrentIps) {
-  if (maxConcurrentIps <= 0 || !isPublicIp(ip)) return false;
-  const publicIps = new Set(lodash.filter([...ips], isPublicIp));
+export type TunnelIpPolicy = { id: string; maxConcurrentIps: number };
+
+export function isIpLimitReached(
+  ips: Iterable<string>,
+  ip: string | null | undefined,
+  maxConcurrentIps: number,
+): boolean {
+  if (maxConcurrentIps <= 0 || !lodash.isString(ip) || !isPublicIp(ip)) return false;
+  const publicIps = new Set(lodash.filter(Array.from(ips), (value) => isPublicIp(value)));
   return !publicIps.has(ip) && publicIps.size >= maxConcurrentIps;
 }
 
-export function checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist) {
+export function checkTunnelIp(
+  tunnel: TunnelIpPolicy,
+  metadata: { ip?: string | null },
+  tunnelSockets: TunnelSocketsMap,
+  blocklist: { has: (ip: string) => boolean },
+): void {
   if (metadata.ip && blocklist.has(metadata.ip)) {
-    throw createError(403, 'Gateway connection blocked', { reason: 'ip_blocked' });
+    throw createError(403, 'Gateway connection blocked', { reason: REJECTION_REASON.IP_BLOCKED });
   }
   if (tunnel.maxConcurrentIps <= 0) return;
   if (!metadata.ip) {
     throw createError(403, 'Gateway limited connection rejected: client IP unavailable', {
-      reason: 'client_ip_unavailable',
+      reason: REJECTION_REASON.CLIENT_IP_UNAVAILABLE,
     });
   }
   const ips = activeTunnelIps(tunnelSockets, tunnel.id);
   if (isIpLimitReached(ips, metadata.ip, tunnel.maxConcurrentIps)) {
     throw createError(429, 'Gateway concurrent IP limit reached', {
-      reason: 'ip_limit',
+      reason: REJECTION_REASON.IP_LIMIT,
       activeIpCount: ips.size,
       maxConcurrentIps: tunnel.maxConcurrentIps,
     });
   }
 }
 
-export function trackTunnelSocket(tunnelSockets, socket, connection) {
+export function trackTunnelSocket(
+  tunnelSockets: TunnelSocketsMap,
+  socket: TransportSocket,
+  connection: TransportConnection,
+): void {
   const id = connection.client.tunnelId;
+  if (!id) return;
   let group = tunnelSockets.get(id);
   if (!group) {
     group = new Map();
@@ -42,7 +60,13 @@ export function trackTunnelSocket(tunnelSockets, socket, connection) {
   });
 }
 
-export function disconnectTunnelSockets(tunnelSockets, id, reason = 'subscription_disabled', transport, protocol) {
+export function disconnectTunnelSockets(
+  tunnelSockets: TunnelSocketsMap,
+  id: string,
+  reason: string = CLOSE_REASON.SUBSCRIPTION_DISABLED,
+  transport?: string,
+  protocol?: string,
+): void {
   const group = tunnelSockets.get(id);
   if (!group) return;
   for (const [socket, connection] of group) {
@@ -56,8 +80,9 @@ export function disconnectTunnelSockets(tunnelSockets, id, reason = 'subscriptio
     }
   }
 }
-export function activeTunnelIps(tunnelSockets, id) {
-  const ips = new Set();
+
+export function activeTunnelIps(tunnelSockets: TunnelSocketsMap, id: string): Set<string> {
+  const ips = new Set<string>();
   const group = tunnelSockets.get(id);
   if (!group) return ips;
   for (const [socket, connection] of group) {

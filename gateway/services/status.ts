@@ -1,21 +1,39 @@
 import { randomUUID } from 'node:crypto';
 import lodash from 'lodash';
+import { DateTime } from 'luxon';
 import { LRUCache } from 'lru-cache';
-import { createTrafficMeter } from './traffic.ts';
-import { createResourceMeter } from './resources.ts';
-import { listAccounts } from './accounts.ts';
-import { gatewayEvents } from './events.ts';
-import { protocols } from './generator.ts';
+import type { Logger } from 'pino';
+import { GATEWAY_EVENT, IP_DETAILS_STATUS, TRANSPORT, UNKNOWN } from '../shared';
+import {
+  createTrafficMeter,
+  type GroupSnapshot,
+  type TrafficMeasurement,
+  type TrafficSocket,
+  listAccounts,
+  type Accounts,
+  IpDetails,
+  createConnectionService,
+} from './index.ts';
+import { createResourceMeter, gatewayEvents, protocols } from './index.ts';
+import type { PublicUser, ResourceSample } from '../database';
 
-const startedAt = new Date();
+type V2RayMemory = { sampledAt: string | null; allocBytes: number | null; sysBytes: number | null };
+type V2RayStatsSample = {
+  sampledAt?: string | null;
+  memory?: { allocBytes?: number | null; sysBytes?: number | null } | null;
+};
+
+export type ResourceHistoryRecorder = { record: (sample: ResourceSample) => Promise<unknown> };
+
+const startedAt = DateTime.now();
 const traffic = createTrafficMeter();
 const resources = createResourceMeter();
-let resourceRecording = null;
-let pendingResourceWrite = null;
-let resourceRecordingError = null;
-let v2rayMemory = { sampledAt: null, allocBytes: null, sysBytes: null };
+let resourceRecording: { history: ResourceHistoryRecorder; logger: Logger } | null = null;
+let pendingResourceWrite: Promise<void> | null = null;
+let resourceRecordingError: string | null = null;
+let v2rayMemory: V2RayMemory = { sampledAt: null, allocBytes: null, sysBytes: null };
 
-export function recordV2rayStats(sample) {
+export function recordV2rayStats(sample: V2RayStatsSample): void {
   v2rayMemory = {
     sampledAt: sample.sampledAt ?? null,
     allocBytes: sample.memory?.allocBytes ?? null,
@@ -23,15 +41,15 @@ export function recordV2rayStats(sample) {
   };
 }
 
-export function getResourceRecordingError() {
+export function getResourceRecordingError(): string | null {
   return resourceRecordingError;
 }
 
-export function startResourceRecording(history, logger) {
+export function startResourceRecording(history: ResourceHistoryRecorder, logger: Logger): void {
   resourceRecording = { history, logger };
 }
 
-export async function stopResourceRecording() {
+export async function stopResourceRecording(): Promise<void> {
   resourceRecording = null;
   await pendingResourceWrite;
 }
@@ -48,8 +66,8 @@ function recordResources() {
   const { uploadBytesPerSecond, downloadBytesPerSecond } = traffic.rates();
   if (cpuPercent === null) return;
   const totals = connectionTotals();
-  const sample = {
-    timestamp: Date.now(),
+  const sample: ResourceSample = {
+    timestamp: DateTime.now().toMillis(),
     cpuPercent,
     rssBytes: memory.rssBytes,
     heapUsedBytes: memory.heapUsedBytes,
@@ -78,19 +96,28 @@ setInterval(() => {
   traffic.sample();
   resources.sample();
   recordResources();
-  gatewayEvents.emit('status');
-  gatewayEvents.emit('heartbeat');
+  gatewayEvents.emit(GATEWAY_EVENT.STATUS);
+  gatewayEvents.emit(GATEWAY_EVENT.HEARTBEAT);
 }, 5000).unref();
-const counters = lodash.map(protocols, (protocol) => ({
-  transport: 'ws',
+
+export type ConnectionCounter = {
+  transport: string;
+  protocol: string;
+  active: number;
+  total: number;
+  errors: number;
+};
+
+const counters: ConnectionCounter[] = lodash.map(protocols, (protocol) => ({
+  transport: TRANSPORT.WS,
   protocol,
   active: 0,
   total: 0,
   errors: 0,
 }));
 counters.push(
-  ...protocols.map((protocol) => ({
-    transport: 'grpc',
+  ...lodash.map(protocols, (protocol) => ({
+    transport: TRANSPORT.GRPC,
     protocol,
     active: 0,
     total: 0,
@@ -98,10 +125,10 @@ counters.push(
   })),
 );
 
-export function registerTransport(transport) {
-  if (counters.some((item) => item.transport === transport)) return;
+export function registerTransport(transport: string): void {
+  if (lodash.some(counters, (item) => item.transport === transport)) return;
   counters.push(
-    ...protocols.map((protocol) => ({
+    ...lodash.map(protocols, (protocol) => ({
       transport,
       protocol,
       active: 0,
@@ -110,14 +137,28 @@ export function registerTransport(transport) {
     })),
   );
 }
-const countries = new Map();
-const pendingCountries = new LRUCache({ max: 2000, ttl: 24 * 60 * 60 * 1000 });
-const clients = new Map();
+
+type CountryRow = { code: string; name: string; active: number; total: number; errors: number };
+type CountryStats = { row: CountryRow; active: number; total: number; errors: number };
+type TrackedClient = {
+  connectionId: string;
+  tunnelId: string | undefined;
+  ip: string;
+  protocol: string;
+  transport: string;
+  userAgent: string;
+  connectedAt: string;
+};
+type ClientStats = { traffic: TrafficMeasurement; country: CountryStats };
+
+const countries = new Map<string, CountryRow>();
+const pendingCountries = new LRUCache<string, CountryStats>({ max: 2000, ttl: 24 * 60 * 60 * 1000 });
+const clients = new Map<TrackedClient, ClientStats>();
 const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
 export const MAX_CLIENT_DETAILS = 1000;
 export const MAX_USER_AGENT_LENGTH = 256;
 
-function connectionTotals() {
+function connectionTotals(): { active: number; total: number; errors: number } {
   return {
     active: lodash.sumBy(counters, 'active'),
     total: lodash.sumBy(counters, 'total'),
@@ -125,50 +166,50 @@ function connectionTotals() {
   };
 }
 
-function countryCode(value) {
-  return typeof value === 'string' && /^(?:[A-Z]{2}|T1)$/.test(value) && value !== 'XX' ? value : 'unknown';
+function countryCode(value: unknown): string {
+  return lodash.isString(value) && /^(?:[A-Z]{2}|T1)$/.test(value) && value !== 'XX' ? value : UNKNOWN;
 }
 
-function countryCounter(code) {
-  if (!countries.has(code)) {
-    let name = countryNames.of(code);
-    if (code === 'unknown') name = 'Unknown';
-    else if (code === 'T1') name = 'Tor';
-    countries.set(code, {
-      code,
-      name,
-      active: 0,
-      total: 0,
-      errors: 0,
-    });
-  }
-  return countries.get(code);
+function countryCounter(code: string): CountryRow {
+  const existing = countries.get(code);
+  if (existing) return existing;
+  let name = code === UNKNOWN ? 'Unknown' : (countryNames.of(code) ?? code);
+  if (code === 'T1') name = 'Tor';
+  const row: CountryRow = {
+    code,
+    name,
+    active: 0,
+    total: 0,
+    errors: 0,
+  };
+  countries.set(code, row);
+  return row;
 }
 
-function countryRecord(country, ip) {
+function countryRecord(country: string | null | undefined, ip: string | undefined): CountryStats {
   const code = countryCode(country);
-  if (code === 'unknown' && ip) {
+  if (code === UNKNOWN && ip) {
     const existing = pendingCountries.get(ip);
     if (existing) return existing;
   }
-  const record = {
+  const record: CountryStats = {
     row: countryCounter(code),
     active: 0,
     total: 0,
     errors: 0,
   };
-  if (code === 'unknown' && ip) pendingCountries.set(ip, record);
+  if (code === UNKNOWN && ip) pendingCountries.set(ip, record);
   return record;
 }
 
-function resolveCountries(ipDetails) {
+function resolveCountries(ipDetails: IpDetails | undefined) {
   if (!ipDetails) return;
   for (const [ip, record] of pendingCountries) {
     const details = ipDetails.lookup(ip);
-    const code = details.status === 'ready' ? countryCode(details.countryCode) : 'unknown';
-    if (code !== 'unknown') {
+    const code = details.status === IP_DETAILS_STATUS.READY ? countryCode(details.countryCode) : UNKNOWN;
+    if (code !== UNKNOWN) {
       const row = countryCounter(code);
-      for (const field of ['active', 'total', 'errors']) {
+      for (const field of ['active', 'total', 'errors'] as const) {
         record.row[field] -= record[field];
         row[field] += record[field];
       }
@@ -178,10 +219,21 @@ function resolveCountries(ipDetails) {
   }
 }
 
+export type TrackConnectionOptions = {
+  country?: string | null;
+  ip?: string | null;
+  userAgent?: string;
+  tunnelId?: string;
+  subscriptionName?: string;
+  connectionId?: string;
+  connectedAt?: string;
+  bufferedBytes?: number;
+};
+
 export function trackConnection(
-  transport,
-  protocol,
-  connection,
+  transport: string,
+  protocol: string,
+  connection: TrafficSocket,
   {
     country,
     ip,
@@ -189,22 +241,23 @@ export function trackConnection(
     tunnelId,
     subscriptionName,
     connectionId = randomUUID(),
-    connectedAt = new Date().toISOString(),
+    connectedAt = DateTime.now().toUTC().toISO()!,
     bufferedBytes = 0,
-  } = {},
-) {
+  }: TrackConnectionOptions = {},
+): () => void {
   const counter = lodash.find(counters, (item) => item.transport === transport && item.protocol === protocol);
-  const countryStats = countryRecord(country, ip);
-  const client =
+  if (!counter) throw new Error(`Unknown connection transport: ${transport}/${protocol}`);
+  const countryStats = countryRecord(country, ip ?? undefined);
+  const client: TrackedClient | null =
     clients.size < MAX_CLIENT_DETAILS
       ? {
           connectionId,
           tunnelId,
-          ip: ip ?? 'unknown',
+          ip: ip ?? UNKNOWN,
           protocol,
           transport,
           userAgent:
-            typeof userAgent === 'string' && userAgent.trim() ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : 'Unknown',
+            lodash.isString(userAgent) && userAgent.trim() ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : 'Unknown',
           connectedAt,
         }
       : null;
@@ -215,20 +268,20 @@ export function trackConnection(
     transport,
     subscriptionName,
   });
-  if (client) clients.set(client, { traffic: clientTraffic, country: countryStats });
+  if (client && clientTraffic) clients.set(client, { traffic: clientTraffic, country: countryStats });
   for (const row of [counter, countryStats, countryStats.row]) {
     row.active += 1;
     row.total += 1;
   }
-  gatewayEvents.emit('status');
-  if (tunnelId) gatewayEvents.emit('connections');
+  gatewayEvents.emit(GATEWAY_EVENT.STATUS);
+  if (tunnelId) gatewayEvents.emit(GATEWAY_EVENT.CONNECTIONS);
   connection.once('close', () => {
     counter.active -= 1;
     countryStats.active -= 1;
     countryStats.row.active -= 1;
     if (client) clients.delete(client);
-    gatewayEvents.emit('status');
-    if (tunnelId) gatewayEvents.emit('connections');
+    gatewayEvents.emit(GATEWAY_EVENT.STATUS);
+    if (tunnelId) gatewayEvents.emit(GATEWAY_EVENT.CONNECTIONS);
   });
   let failed = false;
   return () => {
@@ -236,16 +289,25 @@ export function trackConnection(
       counter.errors += 1;
       countryStats.errors += 1;
       countryStats.row.errors += 1;
-      gatewayEvents.emit('status');
+      gatewayEvents.emit(GATEWAY_EVENT.STATUS);
     }
     failed = true;
   };
 }
 
-export function snapshot(ipDetails, includeSubscriptions = false) {
+type ClientGroup = {
+  ip: string;
+  active: number;
+  countries: Map<string, { code: string; name: string }>;
+  protocols: Set<string>;
+  protocolTransports: Map<string, { protocol: string; transport: string }>;
+  traffic: { uploadBytesPerSecond: number | null; downloadBytesPerSecond: number | null; sampledSockets: number };
+};
+
+export function snapshot(ipDetails: IpDetails | undefined, includeSubscriptions = false) {
   resolveCountries(ipDetails);
   const totals = connectionTotals();
-  const activeClients = lodash.map([...clients], ([client, { traffic: clientTraffic, country }]) => {
+  const activeClients = lodash.map(Array.from(clients), ([client, { traffic: clientTraffic, country }]) => {
     const { tunnelId, ...details } = client;
     return {
       ...details,
@@ -253,22 +315,26 @@ export function snapshot(ipDetails, includeSubscriptions = false) {
       countryName: country.row.name,
       ...(includeSubscriptions ? { subscriptionId: tunnelId ?? null } : {}),
       traffic: clientTraffic.snapshot(),
-      elapsedSeconds: Math.max(0, Math.floor((Date.now() - Date.parse(client.connectedAt)) / 1000)),
+      elapsedSeconds: Math.max(
+        0,
+        Math.floor(DateTime.now().diff(DateTime.fromISO(client.connectedAt), 'seconds').seconds),
+      ),
     };
   });
-  const groups = new Map();
+  const groups = new Map<string, ClientGroup>();
   for (const client of activeClients) {
-    if (!groups.has(client.ip)) {
-      groups.set(client.ip, {
+    let group = groups.get(client.ip);
+    if (!group) {
+      group = {
         ip: client.ip,
         active: 0,
         countries: new Map(),
         protocols: new Set(),
         protocolTransports: new Map(),
         traffic: { uploadBytesPerSecond: null, downloadBytesPerSecond: null, sampledSockets: 0 },
-      });
+      };
+      groups.set(client.ip, group);
     }
-    const group = groups.get(client.ip);
     group.active += 1;
     group.countries.set(client.countryCode, { code: client.countryCode, name: client.countryName });
     group.protocols.add(client.protocol);
@@ -277,42 +343,49 @@ export function snapshot(ipDetails, includeSubscriptions = false) {
       transport: client.transport,
     });
     if (client.traffic.intervalSeconds !== null) group.traffic.sampledSockets += 1;
-    for (const field of ['uploadBytesPerSecond', 'downloadBytesPerSecond']) {
-      if (client.traffic[field] !== null) {
-        group.traffic[field] = (group.traffic[field] ?? 0) + client.traffic[field];
+    for (const field of ['uploadBytesPerSecond', 'downloadBytesPerSecond'] as const) {
+      const value = client.traffic[field];
+      if (value !== null) {
+        group.traffic[field] = (group.traffic[field] ?? 0) + value;
       }
     }
   }
   return {
-    startedAt: startedAt.toISOString(),
-    uptimeSeconds: Math.floor((Date.now() - startedAt.getTime()) / 1000),
+    startedAt: startedAt.toUTC().toISO()!,
+    uptimeSeconds: Math.max(0, Math.floor(DateTime.now().diff(startedAt, 'seconds').seconds)),
     totals,
     traffic: traffic.snapshot(),
     resources: resources.snapshot(),
     v2rayMemory: { ...v2rayMemory },
     connections: counters,
-    countries: [...countries.values()].sort((a, b) => b.total - a.total || a.code.localeCompare(b.code)),
+    countries: lodash.orderBy(Array.from(countries.values()), ['total', 'code'], ['desc', 'asc']),
     clients: activeClients,
     clientDetails: {
       limit: MAX_CLIENT_DETAILS,
       shown: activeClients.length,
       omitted: totals.active - activeClients.length,
     },
-    clientGroups: lodash
-      .map([...groups.values()], (group) => ({
+    clientGroups: lodash.sortBy(
+      lodash.map(Array.from(groups.values()), (group) => ({
         ip: group.ip,
         active: group.active,
-        countries: [...group.countries.values()].sort((a, b) => a.code.localeCompare(b.code)),
-        protocols: lodash.sortBy([...group.protocols]),
-        protocolTransports: lodash.sortBy([...group.protocolTransports.values()], ['protocol', 'transport']),
+        countries: lodash.sortBy(Array.from(group.countries.values()), 'code'),
+        protocols: lodash.sortBy(Array.from(group.protocols)),
+        protocolTransports: lodash.sortBy(Array.from(group.protocolTransports.values()), ['protocol', 'transport']),
         traffic: group.traffic,
-        ipDetails: ipDetails ? ipDetails.lookup(group.ip) : { status: 'unavailable' },
-      }))
-      .sort((a, b) => a.ip.localeCompare(b.ip)),
+        ipDetails: ipDetails ? ipDetails.lookup(group.ip) : { status: IP_DETAILS_STATUS.UNAVAILABLE },
+      })),
+      'ip',
+    ),
   };
 }
 
-export function statusSnapshot(blocklist, ipDetails, admin = false, diagnostics) {
+export function statusSnapshot(
+  blocklist: { list: () => string[] } | null | undefined,
+  ipDetails: IpDetails | undefined,
+  admin = false,
+  diagnostics?: () => unknown,
+) {
   return {
     ...snapshot(ipDetails, admin),
     blockedIPs: blocklist ? blocklist.list() : [],
@@ -321,17 +394,22 @@ export function statusSnapshot(blocklist, ipDetails, admin = false, diagnostics)
   };
 }
 
-export async function usersSnapshot(accounts) {
+export async function usersSnapshot(accounts: Pick<Accounts, 'users'>): Promise<{ users: PublicUser[] }> {
   return { users: await listAccounts(accounts) };
 }
 
-export function tunnelActivitySnapshot(id) {
+export function tunnelActivitySnapshot(id: string): GroupSnapshot {
   return traffic.groupSnapshot(id);
 }
 
-export async function connectionsSnapshot(tunnels) {
-  const state = tunnels ? await tunnels.list() : { connections: [], error: 'Tunnel management is unavailable' };
-  if (!Array.isArray(state.connections)) throw new TypeError('Invalid subscription snapshot');
+type ConnectionService = ReturnType<typeof createConnectionService>;
+type ConnectionListResult = Awaited<ReturnType<ConnectionService['list']>>;
+
+export async function connectionsSnapshot(tunnels?: Pick<ConnectionService, 'list'>) {
+  const state: Pick<ConnectionListResult, 'connections' | 'error'> & Partial<ConnectionListResult> = tunnels
+    ? await tunnels.list()
+    : { connections: [], error: 'Tunnel management is unavailable' };
+  if (!lodash.isArray(state.connections)) throw new TypeError('Invalid subscription snapshot');
   return {
     connections: lodash.map(state.connections, ({ savedActivity, ...connection }) => {
       const gateway = traffic.groupSnapshot(connection.id);

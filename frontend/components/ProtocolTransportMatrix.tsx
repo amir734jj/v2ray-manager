@@ -1,9 +1,12 @@
-const protocols = ['VLESS', 'VMESS', 'TROJAN', 'SHADOWSOCKS'];
+import lodash from 'lodash';
+import { PROTOCOL, TRANSPORT } from '@v2ray-manager/gateway/shared';
+
+const protocols = lodash.map(Object.values(PROTOCOL), (protocol) => protocol.toUpperCase());
 const transports = [
-  { key: 'ws', label: 'WebSocket' },
-  { key: 'grpc', label: 'gRPC' },
-  { key: 'httpupgrade', label: 'HTTPUpgrade' },
-  { key: 'xhttp', label: 'XHTTP' },
+  { key: TRANSPORT.WS, label: 'WebSocket' },
+  { key: TRANSPORT.GRPC, label: 'gRPC' },
+  { key: TRANSPORT.HTTPUPGRADE, label: 'HTTPUpgrade' },
+  { key: TRANSPORT.XHTTP, label: 'XHTTP' },
 ];
 
 function CombinationContent({ inUse, names }) {
@@ -17,7 +20,7 @@ function CombinationContent({ inUse, names }) {
   if (names.length > 0) {
     return (
       <div class="d-flex flex-column align-items-center gap-1 text-break">
-        {names.map((name) => (
+        {lodash.map(names, (name) => (
           <span key={name} class="badge text-bg-primary text-wrap">
             {name}
           </span>
@@ -54,7 +57,7 @@ export default function ProtocolTransportMatrix({
               <th scope="col" class="text-start">
                 Protocol
               </th>
-              {transports.map((transport) => (
+              {lodash.map(transports, (transport) => (
                 <th scope="col" key={transport.key}>
                   {transport.label}
                 </th>
@@ -62,23 +65,21 @@ export default function ProtocolTransportMatrix({
             </tr>
           </thead>
           <tbody>
-            {protocols.map((protocol) => (
+            {lodash.map(protocols, (protocol) => (
               <tr key={protocol}>
                 <th scope="row" class="text-start font-monospace">
                   {protocol}
                 </th>
-                {transports.map((transport) => {
+                {lodash.map(transports, (transport) => {
                   const key = `${protocol.toLowerCase()}:${transport.key}`;
-                  const names = [...(usersByCombination.get(key) ?? [])].sort((left, right) =>
-                    left.localeCompare(right),
-                  );
+                  const names = lodash.sortBy(Array.from(usersByCombination.get(key) ?? []));
                   const inUse = names.length > 0 || usersByCombination.has(key);
                   return (
                     <td key={transport.key}>
                       <div
                         class="d-flex flex-column align-items-center justify-content-center gap-1 min-vh-0"
-                        aria-label={`${protocol} / ${transport.label}: ${inUse ? `in use by ${names.join(', ') || 'this subscription'}` : 'not in use'}`}
-                        title={`${protocol} / ${transport.label}: ${inUse ? `in use by ${names.join(', ') || 'this subscription'}` : 'not in use'}`}
+                        aria-label={`${protocol} / ${transport.label}: ${inUse ? `in use by ${lodash.join(names, ', ') || 'this subscription'}` : 'not in use'}`}
+                        title={`${protocol} / ${transport.label}: ${inUse ? `in use by ${lodash.join(names, ', ') || 'this subscription'}` : 'not in use'}`}
                       >
                         <CombinationContent inUse={inUse} names={names} />
                       </div>

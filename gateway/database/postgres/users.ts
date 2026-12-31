@@ -1,41 +1,87 @@
-import { DataTypes, Transaction } from 'sequelize';
+import {
+  DataTypes,
+  Model,
+  Transaction,
+  type CreationOptional,
+  type InferAttributes,
+  type InferCreationAttributes,
+  type Sequelize,
+} from 'sequelize';
 import createError from 'http-errors';
 import lodash from 'lodash';
+import { originalErrorCode } from '../../services';
 
-const publicFields = ['id', 'username', 'active', 'admin', 'createdAt'];
-export const publicUser = (user) =>
-  lodash.zipObject(
-    publicFields,
-    lodash.map(publicFields, (field) => user[field]),
-  );
+export type PublicUser = {
+  id: string;
+  username: string;
+  active: boolean;
+  admin: boolean;
+  createdAt: Date;
+};
 
-export async function initializeUsers(database) {
-  const User = database.define(
-    'GatewayUser',
+export type UserRow = PublicUser & { passwordHash: string };
+
+const publicFields = ['id', 'username', 'active', 'admin', 'createdAt'] as const;
+
+export function publicUser(user: PublicUser): PublicUser {
+  return {
+    id: user.id,
+    username: user.username,
+    active: user.active,
+    admin: user.admin,
+    createdAt: user.createdAt,
+  };
+}
+
+export class GatewayUser extends Model<InferAttributes<GatewayUser>, InferCreationAttributes<GatewayUser>> {
+  declare id: CreationOptional<string>;
+
+  declare username: string;
+
+  declare passwordHash: string;
+
+  declare active: CreationOptional<boolean>;
+
+  declare admin: CreationOptional<boolean>;
+
+  declare createdAt: CreationOptional<Date>;
+
+  declare updatedAt: CreationOptional<Date>;
+}
+
+export async function initializeUsers(database: Sequelize) {
+  GatewayUser.init(
     {
       id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
       username: { type: DataTypes.STRING(64), allowNull: false, unique: true },
       passwordHash: { type: DataTypes.STRING(161), allowNull: false },
       active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       admin: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      createdAt: { type: DataTypes.DATE, allowNull: false },
+      updatedAt: { type: DataTypes.DATE, allowNull: false },
     },
-    { tableName: 'gateway_users' },
+    { sequelize: database, tableName: 'gateway_users' },
   );
-  await User.sync();
+  await GatewayUser.sync();
 
   return {
-    model: User,
-    findById: (id) => User.findByPk(id),
-    findByUsername: (username) => User.findOne({ where: { username } }),
-    list: () => User.findAll({ attributes: publicFields, order: [['createdAt', 'ASC']], raw: true }),
-    async register({ username, passwordHash }) {
+    model: GatewayUser,
+    findById: (id: string): Promise<GatewayUser | null> => GatewayUser.findByPk(id),
+    findByUsername: (username: string): Promise<GatewayUser | null> => GatewayUser.findOne({ where: { username } }),
+    list: (): Promise<PublicUser[]> =>
+      GatewayUser.findAll({
+        attributes: [...publicFields],
+        order: [['createdAt', 'ASC']],
+        raw: true,
+      }) as unknown as Promise<PublicUser[]>,
+    async register({ username, passwordHash }: { username: string; passwordHash: string }): Promise<GatewayUser> {
       for (let attempt = 1; ; attempt += 1) {
         try {
           return await database.transaction(
             { isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE },
             async (transaction) => {
-              const first = (await User.count({ transaction })) === 0;
-              return User.create(
+              const first = (await GatewayUser.count({ transaction })) === 0;
+              return GatewayUser.create(
                 {
                   username,
                   passwordHash,
@@ -47,12 +93,12 @@ export async function initializeUsers(database) {
             },
           );
         } catch (error) {
-          if (error.original?.code === '40001') {
+          if (originalErrorCode(error) === '40001') {
             if (attempt >= 3) {
               throw createError(409, new Error('Concurrent registration conflict; please try again', { cause: error }));
             }
           } else {
-            if (error.name === 'SequelizeUniqueConstraintError') {
+            if (lodash.isError(error) && error.name === 'SequelizeUniqueConstraintError') {
               throw createError(409, 'Username is already registered');
             }
             throw error;
@@ -60,15 +106,15 @@ export async function initializeUsers(database) {
         }
       }
     },
-    async upgradePassword(id, previousHash, passwordHash) {
-      const [updated] = await User.update(
+    async upgradePassword(id: string, previousHash: string, passwordHash: string): Promise<number> {
+      const [updated] = await GatewayUser.update(
         { passwordHash },
         { where: { id, passwordHash: previousHash, active: true } },
       );
       return updated;
     },
-    async activate(id) {
-      const user = await User.findByPk(id);
+    async activate(id: string): Promise<GatewayUser | null> {
+      const user = await GatewayUser.findByPk(id);
       if (!user) return null;
       await user.update({ active: true });
       return user;

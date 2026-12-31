@@ -1,17 +1,5 @@
 const ANY_TYPE_PREFIX = 'types.v2fly.org/';
 
-export const V2RayPackages = Object.freeze({
-  command: 'v2ray.core.app.proxyman.command',
-  stats: 'v2ray.core.app.stats.command',
-  log: 'v2ray.core.app.log.command',
-});
-
-export const V2RayServices = Object.freeze({
-  handler: `${V2RayPackages.command}.HandlerService`,
-  stats: `${V2RayPackages.stats}.StatsService`,
-  logger: `${V2RayPackages.log}.LoggerService`,
-});
-
 export class V2RayType {
   readonly name: string;
 

@@ -1,9 +1,45 @@
 import { randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+import type { Socket } from 'node:net';
+import type { ProxyServer } from 'http-proxy-3';
+import type { Logger } from 'pino';
 import { parsePort } from '../config';
-import { clientAddress, MAX_USER_AGENT_LENGTH, trackConnection } from '../services';
-import { parseTunnelPath } from './paths.ts';
-import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
-import { createTunnelDiagnostics } from './diagnostics.ts';
+import { clientAddress, errorCode } from '../services';
+import type { TrustProxy } from '../services';
+
+import { REJECTION_REASON, TRANSPORT } from '../shared';
+import { parseTunnelPath, checkTunnelIp } from './index.ts';
+
+import {
+  createTunnelDiagnostics,
+  type DiagnosticsClient,
+  type TunnelDiagnostics,
+  registerTransportConnection,
+  userAgentOf,
+  writeTunnelRejection,
+  type TunnelRejectionError,
+  BlocklistLookup,
+  SocketRecords,
+  TransportConnection,
+  TunnelAttempt,
+  TunnelAuthorizer,
+  TunnelClient,
+  TunnelSocketsMap,
+} from './index.ts';
+
+export type TunnelHandlerOptions = {
+  tunnels: TunnelAuthorizer;
+  routes: Map<string, string>;
+  blocklist: BlocklistLookup;
+  logger: Logger;
+  sockets: SocketRecords;
+  tunnelSockets: TunnelSocketsMap;
+  wsConnections: WeakMap<IncomingMessage, TransportConnection>;
+  proxy: ProxyServer;
+  trustCloudflareHeaders?: boolean | 'auto';
+  trustProxy?: TrustProxy;
+  diagnostics?: TunnelDiagnostics;
+};
 
 export function createTunnelHandler({
   tunnels,
@@ -17,22 +53,22 @@ export function createTunnelHandler({
   trustCloudflareHeaders = 'auto',
   trustProxy,
   diagnostics = createTunnelDiagnostics({ logger }),
-}) {
-  function clientMetadata(request) {
+}: TunnelHandlerOptions) {
+  function clientMetadata(request: IncomingMessage) {
     const { headers } = request;
     return {
       ...clientAddress(request, { trustProxy, trustCloudflareHeaders, logger }),
-      userAgent: headers['user-agent']?.trim().slice(0, MAX_USER_AGENT_LENGTH) || 'Unknown',
+      userAgent: userAgentOf(headers['user-agent'], { trim: true }),
     };
   }
 
-  function upgradeTunnel(request, socket, head, attempt) {
-    const path = new URL(request.url, 'http://localhost').pathname;
+  function upgradeTunnel(request: IncomingMessage, socket: Socket, head: Buffer, attempt: TunnelAttempt) {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
     if (path.startsWith('/socket.io/')) return;
     const parsed = parseTunnelPath(path);
     if (!parsed) {
-      diagnostics.rejected(attempt, 404, 'unknown_tunnel_path');
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      diagnostics.rejected(attempt, 404, REJECTION_REASON.UNKNOWN_TUNNEL_PATH);
+      writeTunnelRejection(socket, 404);
       return;
     }
     if (diagnostics.enabled) {
@@ -41,18 +77,25 @@ export function createTunnelHandler({
     const tunnel = tunnels.authorize(path);
     if (socket.destroyed) return;
     if (!tunnel) {
-      diagnostics.rejected(attempt, 403, 'credential_unavailable');
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      diagnostics.rejected(attempt, 403, REJECTION_REASON.CREDENTIAL_UNAVAILABLE);
+      writeTunnelRejection(socket, 403);
       return;
     }
     Object.assign(attempt, { tunnelId: tunnel.id, subscriptionName: tunnel.name });
     let target = routes.get(`/${tunnel.protocol}`);
+    if (!target) {
+      diagnostics.rejected(attempt, 503, REJECTION_REASON.UNKNOWN_UPSTREAM_ROUTE);
+      writeTunnelRejection(socket, 503);
+      return;
+    }
     if (tunnel.upstreamPort !== undefined) {
       const endpoint = new URL(target);
       endpoint.port = String(parsePort(tunnel.upstreamPort, 'Tunnel upstream port'));
       target = endpoint.href;
     }
-    const metadata = diagnostics.enabled ? attempt : clientMetadata(request);
+    const metadata: DiagnosticsClient | ReturnType<typeof clientMetadata> = diagnostics.enabled
+      ? attempt
+      : clientMetadata(request);
     Object.assign(attempt, {
       ...metadata,
       connectionId: attempt.connectionId ?? randomUUID(),
@@ -61,8 +104,9 @@ export function createTunnelHandler({
     try {
       checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
     } catch (error) {
-      if (!error.reason) throw error;
-      const details = { activeIpCount: error.activeIpCount, maxConcurrentIps: error.maxConcurrentIps };
+      const failure = error as TunnelRejectionError;
+      if (!failure.reason) throw error;
+      const details = { activeIpCount: failure.activeIpCount, maxConcurrentIps: failure.maxConcurrentIps };
       logger.warn(
         {
           tunnelId: tunnel.id,
@@ -70,44 +114,46 @@ export function createTunnelHandler({
           ...metadata,
           ...details,
         },
-        error.message,
+        failure.message,
       );
-      diagnostics.rejected(attempt, error.status, error.reason, details);
-      const body = error.reason === 'ip_blocked' ? 'Blocked\n' : '';
-      const status = error.status === 429 ? '429 Too Many Requests' : '403 Forbidden';
-      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+      diagnostics.rejected(attempt, failure.status ?? 503, failure.reason, details);
+      writeTunnelRejection(
+        socket,
+        failure.status ?? 503,
+        failure.reason === REJECTION_REASON.IP_BLOCKED ? 'Blocked\n' : '',
+      );
       return;
     }
-    const client = {
-      ...attempt,
-      transport: 'ws',
+    const connection = registerTransportConnection({
+      transport: TRANSPORT.WS,
       protocol: tunnel.protocol,
-      tunnelId: tunnel.id,
-      subscriptionName: tunnel.name,
-      connectedAt: new Date().toISOString(),
-    };
-    const connection = {
-      client,
-      fail: trackConnection('ws', client.protocol, socket, { ...client, bufferedBytes: head.length }),
-      blocked: false,
-    };
-    connection.diagnostics = diagnostics.track(socket, client, head.length);
-    sockets.set(socket, connection);
-    trackTunnelSocket(tunnelSockets, socket, connection);
+      attempt: {
+        ...attempt,
+        transport: TRANSPORT.WS,
+        tunnelId: tunnel.id,
+        subscriptionName: tunnel.name,
+      } as TunnelClient,
+      tracked: socket,
+      sockets,
+      tunnelSockets,
+      diagnostics,
+      bufferedBytes: head.length,
+    });
     wsConnections.set(request, connection);
     request.url = `/${tunnel.protocol}`;
     proxy.ws(request, socket, head, { target });
   }
 
-  return (request, socket, head) => {
-    const attempt = {};
+  return (request: IncomingMessage, socket: Socket, head: Buffer) => {
+    const attempt: TunnelAttempt = {};
     try {
       upgradeTunnel(request, socket, head, attempt);
     } catch (error) {
       logger.error({ err: error }, 'Tunnel authorization failed');
-      diagnostics.rejected(attempt, 503, 'authorization_or_proxy_failure', { errorCode: error.code ?? null });
-      if (!socket.destroyed)
-        socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      diagnostics.rejected(attempt, 503, REJECTION_REASON.AUTHORIZATION_OR_PROXY_FAILURE, {
+        errorCode: errorCode(error) ?? null,
+      });
+      writeTunnelRejection(socket, 503);
     }
   };
 }

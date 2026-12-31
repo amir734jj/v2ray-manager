@@ -1,9 +1,35 @@
-import { parseTunnelPath } from './paths.ts';
-import { serveAccessNotice } from './notices.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Request, RequestHandler, Response } from 'express';
+import type { Logger } from 'pino';
+import type { TrustProxy } from '../services';
+import { parseTunnelPath, serveAccessNotice } from './index.ts';
 
-export function createGatewayHandler({ app, routes, blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders }) {
-  return (request, response) => {
-    const path = new URL(request.url, 'http://localhost').pathname;
+export type SubscriptionAccessCheck = (
+  token: string,
+  ip: string,
+) => Promise<{ maxConcurrentIps: number; ipLimitReached: boolean }>;
+
+export type GatewayHandlerOptions = {
+  app: RequestHandler;
+  routes: Map<string, string>;
+  blocklist: { has: (ip: string) => boolean };
+  tunnels?: { subscriptionAccess: SubscriptionAccessCheck };
+  logger: Logger;
+  trustProxy?: TrustProxy;
+  trustCloudflareHeaders?: boolean | 'auto';
+};
+
+export function createGatewayHandler({
+  app,
+  routes,
+  blocklist,
+  tunnels,
+  logger,
+  trustProxy,
+  trustCloudflareHeaders,
+}: GatewayHandlerOptions) {
+  return (request: IncomingMessage, response: ServerResponse) => {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
     const subscriptionNotice = /^\/subscriptions\/([^/]+)\/status$/.exec(path);
     if (path === '/blocked' || subscriptionNotice) {
       serveAccessNotice(request, response, {
@@ -31,6 +57,6 @@ export function createGatewayHandler({ app, routes, blocklist, tunnels, logger, 
       response.end('Shared tunnel paths are disabled\n');
       return;
     }
-    app(request, response);
+    app(request as unknown as Request, response as unknown as Response, () => {});
   };
 }

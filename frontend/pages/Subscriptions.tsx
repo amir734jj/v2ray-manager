@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
+import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
-import { api, errorMessage, useResource } from '..';
+import { COLLECTION_STATUS, CONNECTION_ACTION, DESTINATION_SUMMARY_STATUS } from '@v2ray-manager/gateway/shared';
+import { api, errorMessage, formatDateTime, useResource } from '..';
 import { SubscriptionDownloads, SubscriptionTrafficHistory, TrafficRate } from '../components';
 
 function Timestamp({ value, empty }) {
-  return value ? <time dateTime={value}>{new Date(value).toLocaleString()}</time> : empty;
+  return value ? <time dateTime={value}>{formatDateTime(value)}</time> : empty;
 }
 
 function connectionStatus(connection, refreshError) {
@@ -39,13 +41,14 @@ function ConnectionStatusBadge({ connection, refreshError }) {
 }
 
 function destinationStatusMessage(data) {
-  if (data.destinationStats?.status === 'error') return 'Domain collection is unavailable or incomplete.';
-  if (data.destinationStats?.status === 'loading') return 'Waiting for the V2Ray destination stream...';
+  if (data.destinationStats?.status === COLLECTION_STATUS.ERROR)
+    return 'Domain collection is unavailable or incomplete.';
+  if (data.destinationStats?.status === COLLECTION_STATUS.LOADING) return 'Waiting for the V2Ray destination stream...';
   return `No domains observed in the last ${data.destinationRetentionHours} hours.`;
 }
 
 function CoreBytes({ value, status }) {
-  if (value === null) return status === 'error' ? 'Unavailable' : 'Collecting...';
+  if (value === null) return status === COLLECTION_STATUS.ERROR ? 'Unavailable' : 'Collecting...';
   return (
     <span class="font-monospace" title={`${value} bytes`}>
       {prettyBytes(Number(value), { binary: true })}
@@ -61,7 +64,9 @@ function IpLimitForm({ connection, busy, onSave }) {
       class="mt-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(`/api/connections/${connection.id}/limits`, { maxConcurrentIps: Number(limit) });
+        onSave(`/api/connections/${connection.id}/${CONNECTION_ACTION.LIMITS}`, {
+          maxConcurrentIps: Number(limit),
+        });
       }}
     >
       <label class="form-label" htmlFor={`ip-limit-${connection.id}`}>
@@ -129,7 +134,7 @@ function SubscriptionList() {
         setName('');
         setMaxConcurrentIps('0');
       }
-      await refresh();
+      refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -139,7 +144,7 @@ function SubscriptionList() {
 
   function change(connection, action) {
     if (
-      action === 'reset' &&
+      action === CONNECTION_ACTION.RESET &&
       // eslint-disable-next-line no-alert
       !window.confirm(
         `Reset credentials for ${connection.name}? Existing profiles and the subscription URL will stop working.`,
@@ -147,7 +152,7 @@ function SubscriptionList() {
     )
       return;
     if (
-      action === 'reset-stats' &&
+      action === CONNECTION_ACTION.RESET_STATS &&
       // eslint-disable-next-line no-alert
       !window.confirm(
         `Reset accumulated upload and download totals for ${connection.name} to zero? This cannot be undone. Traffic history, active connections and credentials will not change.`,
@@ -155,7 +160,7 @@ function SubscriptionList() {
     )
       return;
     if (
-      action === 'subscription' &&
+      action === CONNECTION_ACTION.SUBSCRIPTION &&
       // eslint-disable-next-line no-alert
       !window.confirm(
         `Replace the subscription URL for ${connection.name}? The old URL will stop updating, but existing tunnel profiles will continue working.`,
@@ -163,7 +168,7 @@ function SubscriptionList() {
     )
       return;
     if (
-      action === 'delete' &&
+      action === CONNECTION_ACTION.DELETE &&
       // eslint-disable-next-line no-alert
       !window.confirm(
         `Permanently delete ${connection.name}? Its subscription URL and existing profiles will stop working, and active tunnels will be closed. This cannot be undone.`,
@@ -176,7 +181,7 @@ function SubscriptionList() {
   function rename(connection) {
     // eslint-disable-next-line no-alert
     const newName = window.prompt('New subscription name', connection.name);
-    if (newName !== null) perform(`/api/connections/${connection.id}/rename`, { name: newName });
+    if (newName !== null) perform(`/api/connections/${connection.id}/${CONNECTION_ACTION.RENAME}`, { name: newName });
   }
 
   async function copySubscription(url) {
@@ -262,13 +267,13 @@ function SubscriptionList() {
       {data?.coreStats?.sampledAt && (
         <p class="small text-body-secondary">
           Core snapshot: <Timestamp value={data.coreStats.sampledAt} />
-          {data.coreStats.status === 'error' && ' (stale)'}
+          {data.coreStats.status === COLLECTION_STATUS.ERROR && ' (stale)'}
         </p>
       )}
       {data?.connections.length === 0 && <p>No subscriptions yet. Create your first subscription above.</p>}
       {data && (
         <div class="d-grid gap-3">
-          {data.connections.map((connection) => (
+          {lodash.map(data.connections, (connection) => (
             <article class="card" key={connection.id} aria-labelledby={`connection-${connection.id}`}>
               <div class="card-body">
                 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -396,7 +401,7 @@ function SubscriptionList() {
                       class="list-unstyled d-flex flex-wrap gap-2 mb-0"
                       aria-label={`Connected IPs for ${connection.name}`}
                     >
-                      {connection.connectedIps.map((ip) => (
+                      {lodash.map(connection.connectedIps, (ip) => (
                         <li key={ip}>
                           <code class="text-break">{ip}</code>
                         </li>
@@ -411,7 +416,7 @@ function SubscriptionList() {
                   <p class="small text-body-secondary mt-2">
                     Latest 50 observed domains, including background apps; not page URLs or proof of a visit.
                   </p>
-                  {connection.destinationSummary?.status === 'ready' && (
+                  {connection.destinationSummary?.status === DESTINATION_SUMMARY_STATUS.READY && (
                     <p class="mb-2">
                       <span class="fw-semibold">Activity summary: </span>
                       {connection.destinationSummary.sentence}
@@ -419,7 +424,7 @@ function SubscriptionList() {
                   )}
                   {connection.recentDestinations?.length ? (
                     <ul class="list-unstyled mb-0" aria-label={`Recent destinations for ${connection.name}`}>
-                      {connection.recentDestinations.map((destination) => (
+                      {lodash.map(connection.recentDestinations, (destination) => (
                         <li
                           key={destination.domain}
                           class="d-flex flex-column flex-sm-row justify-content-between gap-sm-3 mb-2"
@@ -450,7 +455,9 @@ function SubscriptionList() {
                   type="button"
                   class="btn btn-sm btn-warning"
                   disabled={busy}
-                  onClick={() => change(connection, connection.enabled ? 'pause' : 'resume')}
+                  onClick={() =>
+                    change(connection, connection.enabled ? CONNECTION_ACTION.PAUSE : CONNECTION_ACTION.RESUME)
+                  }
                 >
                   {connection.enabled ? 'Pause' : 'Resume'}
                 </button>
@@ -458,7 +465,7 @@ function SubscriptionList() {
                   type="button"
                   class="btn btn-sm btn-outline-danger"
                   disabled={busy}
-                  onClick={() => change(connection, 'reset')}
+                  onClick={() => change(connection, CONNECTION_ACTION.RESET)}
                 >
                   Reset credentials
                 </button>
@@ -466,7 +473,7 @@ function SubscriptionList() {
                   type="button"
                   class="btn btn-sm btn-outline-danger"
                   disabled={busy}
-                  onClick={() => change(connection, 'reset-stats')}
+                  onClick={() => change(connection, CONNECTION_ACTION.RESET_STATS)}
                 >
                   Reset traffic totals
                 </button>
@@ -474,7 +481,7 @@ function SubscriptionList() {
                   type="button"
                   class="btn btn-sm btn-outline-primary"
                   disabled={busy}
-                  onClick={() => change(connection, 'subscription')}
+                  onClick={() => change(connection, CONNECTION_ACTION.SUBSCRIPTION)}
                 >
                   Replace subscription URL
                 </button>
@@ -482,7 +489,7 @@ function SubscriptionList() {
                   type="button"
                   class="btn btn-sm btn-danger"
                   disabled={busy}
-                  onClick={() => change(connection, 'delete')}
+                  onClick={() => change(connection, CONNECTION_ACTION.DELETE)}
                 >
                   Delete subscription
                 </button>

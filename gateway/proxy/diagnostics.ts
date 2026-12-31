@@ -1,13 +1,148 @@
+import type { Logger } from 'pino';
+import lodash from 'lodash';
+import { DateTime } from 'luxon';
+import {
+  DIAGNOSTICS_EVENT_TYPE,
+  DIAGNOSTICS_SEVERITY,
+  DIAGNOSTICS_SIDE,
+  type DiagnosticsEventType,
+  type DiagnosticsSeverity,
+  type DiagnosticsSide,
+} from '../shared';
+
+export type DiagnosticsSocket = {
+  readonly bytesRead: number;
+  readonly bytesWritten: number;
+  readonly remoteAddress?: string;
+  once(event: string, listener: (...args: unknown[]) => void): unknown;
+};
+
+export type DiagnosticsUpstreamSocket = {
+  readonly bytesRead: number;
+  readonly bytesWritten: number;
+  readonly remoteAddress?: string;
+  readonly remotePort?: number;
+  once(event: string, listener: (...args: unknown[]) => void): unknown;
+};
+
+export type DiagnosticsRequest = {
+  once(event: string, listener: (...args: unknown[]) => void): unknown;
+};
+
+export type DiagnosticsError = { code?: string; syscall?: string };
+
+export type DiagnosticsClient = {
+  connectionId?: string | null;
+  tunnelId?: string | null;
+  subscriptionName?: string | null;
+  ip?: string | null;
+  protocol?: string | null;
+  [key: string]: unknown;
+};
+
+export type DiagnosticsFields = DiagnosticsClient & {
+  observedAt?: string | null;
+  closedAt?: string | null;
+  statusCode?: number | null;
+  handshakeStatus?: number | null;
+  handshakeMs?: number | null;
+  durationMs?: number | null;
+  firstObservedClose?: { side: DiagnosticsSide; event: string } | null;
+  gatewayReason?: string | null;
+  reason?: string | null;
+  socketError?: { side: DiagnosticsSide; code: string; syscall: string | null } | null;
+  hadError?: boolean;
+  socketPeerIp?: string | null;
+  upstreamAddress?: string | null;
+  upstreamPort?: number | null;
+  uploadBytes?: number | null;
+  downloadBytes?: number | null;
+  upstreamUploadBytes?: number | null;
+  upstreamDownloadBytes?: number | null;
+  activeIpCount?: number | null;
+  maxConcurrentIps?: number | null;
+};
+
+export type DiagnosticsEvent = {
+  type: DiagnosticsEventType;
+  severity: DiagnosticsSeverity;
+  observedAt?: string | null;
+  connectionId: string | null;
+  tunnelId: string | null;
+  subscriptionName: string | null;
+  ip: string | null;
+  protocol: string | null;
+  statusCode: number | null;
+  durationMs: number | null;
+  handshakeMs: number | null;
+  firstObservedClose: { side: DiagnosticsSide; event: string } | null;
+  gatewayReason: string | null;
+  socketError: { side: DiagnosticsSide; code: string; syscall: string | null } | null;
+  hadError: boolean;
+  socketPeerIp: string | null;
+  upstreamAddress: string | null;
+  upstreamPort: number | null;
+  uploadBytes: number | null;
+  downloadBytes: number | null;
+  upstreamUploadBytes: number | null;
+  upstreamDownloadBytes: number | null;
+  activeIpCount: number | null;
+  maxConcurrentIps: number | null;
+};
+
+export type TunnelDiagnostics = {
+  enabled: boolean;
+  snapshot: () => {
+    enabled: boolean;
+    eventLimit: number;
+    recentEvents: DiagnosticsEvent[];
+    lastEventLoopDelay: { observedAt: string; lagMs: number } | null;
+  };
+  rejected: (
+    client: DiagnosticsClient,
+    statusCode: number,
+    reason: string,
+    details?: DiagnosticsRejectionDetails,
+  ) => void;
+  track: (
+    socket: DiagnosticsSocket,
+    client: DiagnosticsClient,
+    bufferedBytes?: number,
+    successStatus?: number,
+  ) => TrackedConnectionDiagnostics | null;
+  watchEventLoop: () => () => void;
+};
+
+export type DiagnosticsRejectionDetails = {
+  activeIpCount?: number;
+  maxConcurrentIps?: number;
+  errorCode?: string | null;
+};
+
+export type TrackedConnectionDiagnostics = {
+  handshake: (statusCode: number) => void;
+  request: (request: DiagnosticsRequest) => void;
+  gatewayClose: (reason: string) => void;
+  proxyError: (error: unknown) => void;
+};
+
+type DiagnosticsOptions = {
+  enabled?: boolean;
+  logger: Logger;
+  now?: () => number;
+  onChange?: () => void;
+};
+
 export function createTunnelDiagnostics({
   enabled = false,
   logger,
   now = () => performance.now(),
   onChange = () => {},
-}) {
-  const recentEvents = [];
-  let lastEventLoopDelay = null;
+}: DiagnosticsOptions): TunnelDiagnostics {
+  const recentEvents: DiagnosticsEvent[] = [];
+  let lastEventLoopDelay: { observedAt: string; lagMs: number } | null = null;
 
-  function record(type, fields, severity) {
+  function record(type: DiagnosticsEventType, fields: DiagnosticsFields, severity: DiagnosticsSeverity) {
     recentEvents.unshift({
       type,
       severity,
@@ -43,48 +178,56 @@ export function createTunnelDiagnostics({
     snapshot: () => ({
       enabled,
       eventLimit: 50,
-      recentEvents: recentEvents.slice(),
+      recentEvents: lodash.clone(recentEvents),
       lastEventLoopDelay: lastEventLoopDelay ? { ...lastEventLoopDelay } : null,
     }),
-    rejected(client, statusCode, reason, details = {}) {
+    rejected(client: DiagnosticsClient, statusCode: number, reason: string, details: DiagnosticsRejectionDetails = {}) {
       if (!enabled) return;
-      const fields = {
+      const fields: DiagnosticsFields = {
         ...client,
-        observedAt: new Date().toISOString(),
+        observedAt: DateTime.now().toUTC().toISO()!,
         statusCode,
         reason,
         ...details,
       };
       logger.warn(fields, 'Tunnel handshake rejected');
-      record('rejected', fields, 'warning');
+      record(DIAGNOSTICS_EVENT_TYPE.REJECTED, fields, DIAGNOSTICS_SEVERITY.WARNING);
     },
-    track(socket, client, bufferedBytes = 0, successStatus = 101) {
+    track(
+      socket: DiagnosticsSocket,
+      client: DiagnosticsClient,
+      bufferedBytes = 0,
+      successStatus = 101,
+    ): TrackedConnectionDiagnostics | null {
       if (!enabled) return null;
       const startedAt = now();
       const baseline = { upload: socket.bytesRead - bufferedBytes, download: socket.bytesWritten };
       const socketPeerIp = socket.remoteAddress ?? null;
-      let firstObservedClose = null;
-      let gatewayReason = null;
-      let socketError = null;
-      let handshakeStatus = null;
-      let handshakeMs = null;
-      let upstream = null;
-      let upstreamBaseline;
-      let upstreamAddress = null;
-      let upstreamPort = null;
+      let firstObservedClose: { side: DiagnosticsSide; event: string } | null = null;
+      let gatewayReason: string | null = null;
+      let socketError: { side: DiagnosticsSide; code: string; syscall: string | null } | null = null;
+      let handshakeStatus: number | null = null;
+      let handshakeMs: number | null = null;
+      let upstream: DiagnosticsUpstreamSocket | null = null;
+      let upstreamBaseline = { upload: 0, download: 0 };
+      let upstreamAddress: string | null = null;
+      let upstreamPort: number | null = null;
       let closed = false;
 
-      function captureUpstreamEndpoint(targetSocket) {
+      function captureUpstreamEndpoint(targetSocket?: DiagnosticsUpstreamSocket | null) {
         upstreamAddress = targetSocket?.remoteAddress ?? upstreamAddress;
         upstreamPort = targetSocket?.remotePort ?? upstreamPort;
       }
 
-      function observe(side, event, error) {
+      function observe(side: DiagnosticsSide, event: string, error?: unknown) {
         firstObservedClose ??= { side, event };
-        if (error) socketError ??= { side, code: error.code ?? 'UNKNOWN', syscall: error.syscall ?? null };
+        if (error) {
+          const details = error as DiagnosticsError;
+          socketError ??= { side, code: details.code ?? 'UNKNOWN', syscall: details.syscall ?? null };
+        }
       }
 
-      function handshake(statusCode) {
+      function handshake(statusCode: number) {
         if (closed || handshakeStatus !== null) return;
         captureUpstreamEndpoint(upstream);
         handshakeStatus = statusCode;
@@ -92,7 +235,7 @@ export function createTunnelDiagnostics({
         logger.info(
           {
             ...client,
-            observedAt: new Date().toISOString(),
+            observedAt: DateTime.now().toUTC().toISO()!,
             statusCode,
             handshakeMs,
           },
@@ -100,14 +243,14 @@ export function createTunnelDiagnostics({
         );
       }
 
-      socket.once('end', () => observe('client-facing', 'end'));
-      socket.once('error', (error) => observe('client-facing', 'error', error));
+      socket.once('end', () => observe(DIAGNOSTICS_SIDE.CLIENT_FACING, 'end'));
+      socket.once('error', (error) => observe(DIAGNOSTICS_SIDE.CLIENT_FACING, 'error', error));
       socket.once('close', (hadError) => {
-        observe('client-facing', 'close');
+        observe(DIAGNOSTICS_SIDE.CLIENT_FACING, 'close');
         closed = true;
-        const fields = {
+        const fields: DiagnosticsFields = {
           ...client,
-          closedAt: new Date().toISOString(),
+          closedAt: DateTime.now().toUTC().toISO()!,
           durationMs: Math.max(0, now() - startedAt),
           handshakeStatus,
           handshakeMs,
@@ -125,38 +268,39 @@ export function createTunnelDiagnostics({
         };
         if (socketError || hadError || (handshakeStatus !== null && handshakeStatus !== successStatus)) {
           logger.warn(fields, 'Tunnel socket closed');
-          record('closed', fields, 'warning');
+          record(DIAGNOSTICS_EVENT_TYPE.CLOSED, fields, DIAGNOSTICS_SEVERITY.WARNING);
         } else {
           logger.info(fields, 'Tunnel socket closed');
-          record('closed', fields, 'info');
+          record(DIAGNOSTICS_EVENT_TYPE.CLOSED, fields, DIAGNOSTICS_SEVERITY.INFO);
         }
       });
 
       return {
         handshake,
-        request(request) {
+        request(request: DiagnosticsRequest) {
           request.once('socket', (targetSocket) => {
-            upstream = targetSocket;
-            upstreamBaseline = { upload: upstream.bytesWritten, download: upstream.bytesRead };
-            captureUpstreamEndpoint(upstream);
-            upstream.once('connect', () => captureUpstreamEndpoint(upstream));
-            upstream.once('end', () => observe('upstream', 'end'));
-            upstream.once('error', (error) => observe('upstream', 'error', error));
-            upstream.once('close', () => observe('upstream', 'close'));
+            const socketRef = targetSocket as DiagnosticsUpstreamSocket;
+            upstream = socketRef;
+            upstreamBaseline = { upload: socketRef.bytesWritten, download: socketRef.bytesRead };
+            captureUpstreamEndpoint(socketRef);
+            socketRef.once('connect', () => captureUpstreamEndpoint(socketRef));
+            socketRef.once('end', () => observe(DIAGNOSTICS_SIDE.UPSTREAM, 'end'));
+            socketRef.once('error', (error) => observe(DIAGNOSTICS_SIDE.UPSTREAM, 'error', error));
+            socketRef.once('close', () => observe(DIAGNOSTICS_SIDE.UPSTREAM, 'close'));
           });
           request.once('upgrade', (response, targetSocket) => {
-            captureUpstreamEndpoint(targetSocket);
-            handshake(response.statusCode);
+            captureUpstreamEndpoint(targetSocket as DiagnosticsUpstreamSocket);
+            handshake((response as { statusCode: number }).statusCode);
           });
-          request.once('response', (response) => handshake(response.statusCode));
-          request.once('error', (error) => observe('upstream', 'error', error));
+          request.once('response', (response) => handshake((response as { statusCode: number }).statusCode));
+          request.once('error', (error) => observe(DIAGNOSTICS_SIDE.UPSTREAM, 'error', error));
         },
-        gatewayClose(reason) {
+        gatewayClose(reason: string) {
           gatewayReason = reason;
-          observe('gateway', 'destroy');
+          observe(DIAGNOSTICS_SIDE.GATEWAY, 'destroy');
         },
-        proxyError(error) {
-          observe('upstream', 'error', error);
+        proxyError(error: unknown) {
+          observe(DIAGNOSTICS_SIDE.UPSTREAM, 'error', error);
         },
       };
     },
@@ -168,7 +312,7 @@ export function createTunnelDiagnostics({
         const lagMs = Math.max(0, currentAt - previousAt - 1000);
         previousAt = currentAt;
         if (lagMs >= 250) {
-          lastEventLoopDelay = { observedAt: new Date().toISOString(), lagMs };
+          lastEventLoopDelay = { observedAt: DateTime.now().toUTC().toISO()!, lagMs };
           logger.warn(lastEventLoopDelay, 'Gateway event loop delayed');
           onChange();
         }

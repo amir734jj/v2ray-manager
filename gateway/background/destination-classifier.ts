@@ -1,38 +1,58 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { parse } from 'yaml';
+import lodash from 'lodash';
+import type { DestinationSummaries, DestinationSummaryCategory } from '../database';
+import { DESTINATION_SUMMARY_STATUS } from '../shared';
 
 const require = createRequire(import.meta.url);
 // The full `natural` package index eagerly loads every NLP module (about 40 MB resident).
 // Only the Bayes classifier is used, so load that module directly.
-const BayesClassifier = require('natural/lib/natural/classifiers/bayes_classifier');
+type BayesClassifierInstance = {
+  addDocument(document: string, label: string): void;
+  train(): void;
+  getClassifications(document: string): { label: string; value: number }[];
+};
+const BayesClassifier =
+  require('natural/lib/natural/classifiers/bayes_classifier') as new () => BayesClassifierInstance;
 
 const otherCategory = 'other';
 
-async function loadConfiguration() {
-  const configuration = parse(await readFile(new URL('./domain-categories.yaml', import.meta.url), 'utf8'));
+type CategoryConfig = { name: string; keywords: string[]; domains: string[] };
+type ClassifierConfiguration = {
+  categories: CategoryConfig[];
+  ignoredLabels: string[];
+  twoPartPublicSuffixes: string[];
+};
+
+async function loadConfiguration(): Promise<ClassifierConfiguration> {
+  const configuration = parse(
+    await readFile(new URL('./domain-categories.yaml', import.meta.url), 'utf8'),
+  ) as Partial<ClassifierConfiguration> | null;
   if (
-    !Array.isArray(configuration?.categories) ||
-    !Array.isArray(configuration.ignoredLabels) ||
-    !Array.isArray(configuration.twoPartPublicSuffixes)
+    !lodash.isArray(configuration?.categories) ||
+    !lodash.isArray(configuration?.ignoredLabels) ||
+    !lodash.isArray(configuration?.twoPartPublicSuffixes)
   ) {
     throw new Error('Invalid domain category configuration');
   }
   for (const category of configuration.categories) {
-    if (typeof category?.name !== 'string' || !Array.isArray(category.keywords) || !Array.isArray(category.domains)) {
+    if (!lodash.isString(category?.name) || !lodash.isArray(category.keywords) || !lodash.isArray(category.domains)) {
       throw new Error('Invalid domain category entry');
     }
   }
-  return configuration;
+  return configuration as ClassifierConfiguration;
 }
 
 export async function createDestinationClassifier() {
   const { categories, ignoredLabels, twoPartPublicSuffixes } = await loadConfiguration();
   const ignoredLabelSet = new Set(ignoredLabels);
   const publicSuffixSet = new Set(twoPartPublicSuffixes);
-  const categoryColorIndexes = new Map(categories.map((category, index) => [category.name, index]));
+  const categoryColorIndexes = new Map(
+    lodash.map(categories, (category, index): [string, number] => [category.name, index]),
+  );
 
-  function exactCategory(domain) {
+  function exactCategory(domain: string): string | null {
     for (const category of categories) {
       for (const suffix of category.domains) {
         if (domain === suffix || domain.endsWith(`.${suffix}`)) return category.name;
@@ -41,7 +61,7 @@ export async function createDestinationClassifier() {
     return null;
   }
 
-  function registrableDomain(domain) {
+  function registrableDomain(domain: string): string {
     const labels = domain.split('.');
     if (labels.length >= 3) {
       const suffix = `${labels.at(-2)}.${labels.at(-1)}`;
@@ -59,13 +79,13 @@ export async function createDestinationClassifier() {
   }
   classifier.train();
 
-  function classify(domain) {
+  function classify(domain: string): { category: string; service: string } {
     const root = registrableDomain(domain);
     const exact = exactCategory(root) ?? exactCategory(domain);
     if (exact) return { category: exact, service: root };
 
-    const labels = domain.split(/[^a-z0-9]+/).filter((label) => label && !ignoredLabelSet.has(label));
-    const document = labels.join(' ');
+    const labels = lodash.filter(domain.split(/[^a-z0-9]+/), (label) => label && !ignoredLabelSet.has(label));
+    const document = lodash.join(labels, ' ');
     const classifications = classifier.getClassifications(document);
     const top = classifications[0];
     const next = classifications[1];
@@ -75,10 +95,10 @@ export async function createDestinationClassifier() {
     return { category: top.label, service: registrableDomain(domain) };
   }
 
-  function summarize(groups, retentionHours) {
-    const summaries = {};
+  function summarize(groups: [string, { domain?: string }[]][], retentionHours: number): DestinationSummaries {
+    const summaries: DestinationSummaries = {};
     for (const [subscriptionId, destinations] of groups) {
-      const classifiedDomains = new Map();
+      const classifiedDomains = new Map<string, { category: string; service: string }>();
       for (const destination of destinations ?? []) {
         const domain = String(destination.domain ?? '').toLowerCase();
         if (domain) {
@@ -88,40 +108,45 @@ export async function createDestinationClassifier() {
         }
       }
 
-      const categoryCounts = new Map();
-      const services = new Map();
+      const categoryCounts = new Map<string, number>();
+      const services = new Map<string, number>();
       for (const { category, service } of classifiedDomains.values()) {
         categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
         services.set(service, (services.get(service) ?? 0) + 1);
       }
 
       const total = classifiedDomains.size;
-      const rankedCategories = [...categoryCounts]
-        .map(([name, count]) => ({
+      const rankedCategories: DestinationSummaryCategory[] = lodash.orderBy(
+        lodash.map(Array.from(categoryCounts), ([name, count]: [string, number]) => ({
           name,
           count,
           percentage: total ? Math.round((count * 100) / total) : 0,
-          colorIndex: name === otherCategory ? null : categoryColorIndexes.get(name),
-        }))
-        .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+          colorIndex: name === otherCategory ? null : (categoryColorIndexes.get(name) ?? null),
+        })),
+        ['count', 'name'],
+        ['desc', 'asc'],
+      );
 
-      const meaningful = rankedCategories.filter((category) => category.name !== otherCategory);
-      const topCategories = meaningful.slice(0, 3);
+      const meaningful = lodash.filter(rankedCategories, (category) => category.name !== otherCategory);
+      const topCategories = lodash.take(meaningful, 3);
       let sentence = 'No domains observed in the retained period.';
       if (total) {
-        const names = topCategories.length ? topCategories : rankedCategories.slice(0, 3);
-        const categoryNames = names.map((category) => category.name);
-        const topServices = [...services]
-          .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-          .slice(0, 3)
-          .map(([service]) => service);
-        sentence = `Observed mostly ${categoryNames.join(' and ')} domains`;
-        if (topServices.length) sentence += `, including ${topServices.join(', ')}`;
+        const names = topCategories.length ? topCategories : lodash.take(rankedCategories, 3);
+        const categoryNames = lodash.map(names, (category) => category.name);
+        const topServices = lodash.map(
+          lodash.take(
+            lodash.orderBy(Array.from(services), [(entry) => entry[1], (entry) => entry[0]], ['desc', 'asc']),
+            3,
+          ),
+          ([service]) => service,
+        );
+        sentence = `Observed mostly ${lodash.join(categoryNames, ' and ')} domains`;
+        if (topServices.length) sentence += `, including ${lodash.join(topServices, ', ')}`;
         sentence += '.';
       }
 
       summaries[subscriptionId] = {
-        status: total ? 'ready' : 'empty',
+        status: total ? DESTINATION_SUMMARY_STATUS.READY : DESTINATION_SUMMARY_STATUS.EMPTY,
         sentence,
         domainCount: total,
         retentionHours,

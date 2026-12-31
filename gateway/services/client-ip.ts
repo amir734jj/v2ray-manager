@@ -1,11 +1,29 @@
 import { isIP } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import dns from 'node:dns/promises';
-import proxyaddr from 'proxy-addr';
 import lodash from 'lodash';
-import { normalizeIp } from './blocklist.ts';
+import proxyaddr from 'proxy-addr';
+import type { Logger } from 'pino';
+import { normalizeIp, errorCode } from './index.ts';
+
+import { UNKNOWN } from '../shared';
+
+export type TrustProxy = (address: string) => boolean;
+export type ClientAddressHeaders = Record<string, string | string[] | undefined>;
+export type ClientAddressRequest = { socket: { remoteAddress?: string }; headers: ClientAddressHeaders };
+export type ClientAddressOptions = {
+  trustProxy?: TrustProxy;
+  trustCloudflareHeaders?: boolean | 'auto';
+  logger: Logger;
+};
+
+function compileTrust(value: string | string[]): TrustProxy {
+  const compiled = proxyaddr.compile(value);
+  return (address: string) => compiled(address, 0);
+}
 
 // https://www.cloudflare.com/ips/
-const isCloudflare = proxyaddr.compile([
+const isCloudflare = compileTrust([
   '173.245.48.0/20',
   '103.21.244.0/22',
   '103.22.200.0/22',
@@ -29,41 +47,44 @@ const isCloudflare = proxyaddr.compile([
   '2a06:98c0::/29',
   '2c0f:f248::/32',
 ]);
-const isPrivateProxy = proxyaddr.compile('uniquelocal');
-const trustNone = proxyaddr.compile([]);
+const isPrivateProxy = compileTrust('uniquelocal');
+const trustNone = compileTrust([]);
+const ignoredDiscoveryErrors = ['ENOTFOUND', 'ENODATA', 'EAI_AGAIN', 'ESERVFAIL', 'ETIMEOUT', 'ECONNREFUSED'];
 
-export async function discoverTrustedProxies(logger) {
+export async function discoverTrustedProxies(logger: Logger) {
   const proxyHosts = ['coolify-proxy'];
   if (process.env.COOLIFY_RESOURCE_UUID) {
     proxyHosts.push(`coolify-proxy.${process.env.COOLIFY_RESOURCE_UUID}`);
   }
-  let trustProxy = trustNone;
-  let timer;
+  let trustProxy: TrustProxy = trustNone;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  let previousState;
+  let previousState: string | undefined;
 
   async function refresh() {
-    let records;
+    let records: { address: string; family: number }[];
     try {
-      records = (await Promise.all(proxyHosts.map((host) => dns.lookup(host, { all: true })))).flat();
+      records = lodash.flatten(await Promise.all(lodash.map(proxyHosts, (host) => dns.lookup(host, { all: true }))));
     } catch (error) {
-      if (!['ENOTFOUND', 'ENODATA', 'EAI_AGAIN', 'ESERVFAIL', 'ETIMEOUT', 'ECONNREFUSED'].includes(error.code))
-        throw error;
+      const code = errorCode(error);
+      if (!code || !lodash.includes(ignoredDiscoveryErrors, code)) throw error;
       if (stopped) return;
       trustProxy = trustNone;
-      if (previousState !== error.code) {
+      if (previousState !== code) {
         logger.warn(
-          { proxyHosts, errorCode: error.code },
+          { proxyHosts, errorCode: code },
           'Reverse proxy discovery unavailable; forwarded IP headers are ignored until Docker DNS recovers',
         );
       }
-      previousState = error.code;
+      previousState = code;
       return;
     }
     if (stopped) return;
-    const addresses = [...new Set(records.map((record) => normalizeIp(record.address)))].filter(isPrivateProxy).sort();
-    trustProxy = proxyaddr.compile(addresses);
-    const state = addresses.join(',');
+    const addresses = lodash.sortBy(
+      lodash.filter(lodash.uniq(lodash.map(records, (record) => normalizeIp(record.address))), isPrivateProxy),
+    );
+    trustProxy = compileTrust(addresses);
+    const state = lodash.join(addresses, ',');
     if (previousState !== state) {
       if (addresses.length) logger.info({ proxyHosts, addresses }, 'Discovered trusted reverse proxy');
       else logger.warn('Reverse proxy DNS returned no private addresses; forwarded IP headers are ignored');
@@ -90,41 +111,44 @@ export async function discoverTrustedProxies(logger) {
   await refresh();
   schedule();
   return {
-    trustProxy: (address) => trustProxy(address),
+    trustProxy: (address: string): boolean => trustProxy(address),
     close() {
       stopped = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     },
   };
 }
 
-function validIp(value) {
-  return lodash.isString(value) && !value.includes('%') && isIP(value);
+function validIp(value: unknown): value is string {
+  return lodash.isString(value) && !value.includes('%') && isIP(value) !== 0;
 }
 
-export function clientAddress(request, { trustProxy = trustNone, trustCloudflareHeaders = 'auto', logger }) {
+export function clientAddress(
+  request: ClientAddressRequest,
+  { trustProxy = trustNone, trustCloudflareHeaders = 'auto', logger }: ClientAddressOptions,
+): { ip: string | null; country: string } {
   const { headers } = request;
-  let ip = request.socket.remoteAddress ? normalizeIp(request.socket.remoteAddress) : null;
+  let ip: string | null = request.socket.remoteAddress ? normalizeIp(request.socket.remoteAddress) : null;
   if (ip && trustProxy(ip) && headers['x-forwarded-for'] !== undefined) {
     const value = headers['x-forwarded-for'];
-    const chain = lodash.isString(value) ? value.split(',').map((address) => address.trim()) : [];
-    if (!chain.length || chain.some((address) => !validIp(address))) {
+    const chain = lodash.isString(value) ? lodash.map(value.split(','), (address) => address.trim()) : [];
+    if (!chain.length || lodash.some(chain, (address) => !validIp(address))) {
       logger.warn('Gateway connection metadata: invalid X-Forwarded-For ignored');
     } else {
       ip = normalizeIp(
         proxyaddr(
           {
             socket: request.socket,
-            headers: { 'x-forwarded-for': chain.join(',') },
-          },
+            headers: { 'x-forwarded-for': lodash.join(chain, ',') },
+          } as unknown as IncomingMessage,
           trustProxy,
         ),
       );
     }
   }
-  let country = null;
-  const cloudflareSource = ip && isCloudflare(ip);
-  if (trustCloudflareHeaders !== false && cloudflareSource) {
+  let country: string | null = null;
+  const cloudflareSource = Boolean(ip && isCloudflare(ip));
+  if (trustCloudflareHeaders !== false && cloudflareSource && ip) {
     const clientIp = headers['cf-connecting-ip'];
     const clientCountry = headers['cf-ipcountry'];
     if (validIp(clientIp)) {
@@ -138,5 +162,5 @@ export function clientAddress(request, { trustProxy = trustNone, trustCloudflare
       logger.warn('Gateway connection metadata: invalid CF-Connecting-IP ignored');
     }
   }
-  return { ip, country: country && country !== 'XX' ? country : 'unknown' };
+  return { ip, country: country && country !== 'XX' ? country : UNKNOWN };
 }

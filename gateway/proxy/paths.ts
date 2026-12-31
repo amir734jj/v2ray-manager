@@ -1,6 +1,10 @@
+import lodash from 'lodash';
 import { protocols } from '../services';
+import { UUID_SOURCE } from '../schema';
 
-export function parseTunnelPath(path) {
-  const match = /^\/([a-z]+)\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(path);
-  return match && protocols.includes(match[1]) ? { protocol: match[1], credential: match[2] } : null;
+const tunnelPath = new RegExp(`^/([a-z]+)/(${UUID_SOURCE})$`);
+
+export function parseTunnelPath(path: string) {
+  const match = tunnelPath.exec(path);
+  return match && lodash.includes(protocols, match[1]) ? { protocol: match[1], credential: match[2] } : null;
 }

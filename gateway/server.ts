@@ -1,8 +1,13 @@
-import { createServer } from 'node:http';
-import { createGatewayApp } from './app.ts';
+import { createServer, type Server as HttpServer } from 'node:http';
+import type { Http2Server } from 'node:http2';
+import lodash from 'lodash';
+import { createGatewayApp } from './index.ts';
 import { readGatewayPort } from './config';
+import { loadGatewayEnv } from './schema';
 import { createDatabase, createResourceHistory } from './database';
-import { createGatewayProxy } from './proxy';
+import { createGatewayProxy, type GatewayProxy } from './proxy';
+import type { ConnectionService, ResourceHistory } from './shared';
+import { GATEWAY_EVENT, PROTOCOL, TRANSPORT } from './shared';
 import {
   createGatewayLogger,
   startResourceRecording,
@@ -11,24 +16,23 @@ import {
   createIpDetails,
   gatewayEvents,
   createConnectionService,
-  createV2rayApi,
   tunnelActivitySnapshot,
   registerTransport,
   createDestinationSummary,
   discoverTrustedProxies,
   protocolPorts,
 } from './services';
+import { createV2rayApi } from './v2ray-api';
 
 const logger = createGatewayLogger();
-const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit('status') });
+const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit(GATEWAY_EVENT.STATUS) });
 
+const { grpcHost, httpUpgradeHost, xhttpHost, upstreamHost, trustCloudflareHeaders, secureCookies, tunnelDiagnostics } =
+  loadGatewayEnv();
 const listenPort = readGatewayPort('GATEWAY_PORT');
-const grpcHost = process.env.V2RAY_GRPC_HOST || undefined;
 const grpcPort = readGatewayPort('GATEWAY_GRPC_PORT');
 if (grpcHost && grpcPort === listenPort) throw new Error('GATEWAY_GRPC_PORT must differ from GATEWAY_PORT');
-const httpUpgradeHost = process.env.V2RAY_HTTPUPGRADE_HOST || undefined;
 const httpUpgradePort = readGatewayPort('GATEWAY_HTTPUPGRADE_PORT');
-const xhttpHost = process.env.V2RAY_XHTTP_HOST || undefined;
 const xhttpPort = readGatewayPort('GATEWAY_XHTTP_PORT');
 if (httpUpgradeHost && httpUpgradePort === listenPort) {
   throw new Error('GATEWAY_HTTPUPGRADE_PORT must differ from GATEWAY_PORT');
@@ -45,26 +49,13 @@ if (xhttpHost) {
     if (xhttpPort === port) throw new Error(`GATEWAY_XHTTP_PORT must differ from ${name}`);
   }
 }
-const upstreamHost = process.env.V2RAY_UPSTREAM_HOST ?? 'v2ray';
-const trustCloudflareHeaders = process.env.GATEWAY_TRUST_CLOUDFLARE_HEADERS ?? 'auto';
-if (!['auto', 'true', 'false'].includes(trustCloudflareHeaders)) {
-  throw new Error('GATEWAY_TRUST_CLOUDFLARE_HEADERS must be auto, true or false');
-}
-const secureCookies = process.env.GATEWAY_SECURE_COOKIES ?? 'true';
-if (!['true', 'false'].includes(secureCookies)) {
-  throw new Error('GATEWAY_SECURE_COOKIES must be true or false');
-}
-const tunnelDiagnostics = process.env.GATEWAY_TUNNEL_DIAGNOSTICS ?? 'false';
-if (!['true', 'false'].includes(tunnelDiagnostics)) {
-  throw new Error('GATEWAY_TUNNEL_DIAGNOSTICS must be true or false');
-}
 const {
   blocklist: storedBlocklist,
   accounts,
   connections,
   close: closeDatabase,
 } = await createDatabase(process.env.DATABASE_URL);
-let resourceHistory;
+let resourceHistory: ResourceHistory;
 try {
   resourceHistory = await createResourceHistory(process.env.GATEWAY_METRICS_PATH ?? './data/resource-history');
 } catch (error) {
@@ -74,29 +65,27 @@ try {
 startResourceRecording(resourceHistory, logger);
 const destinationSummary = createDestinationSummary({ logger, classify: resourceHistory.classify });
 let shuttingDown = false;
-let gatewayProxy;
-let proxyDiscovery;
-let tunnels;
-let grpcServer;
-let httpUpgradeServer;
-let xhttpServer;
+let proxyDiscovery: Awaited<ReturnType<typeof discoverTrustedProxies>> | undefined;
+let gatewayProxy: GatewayProxy | undefined;
+let tunnels: ConnectionService | undefined;
+const listeners: (HttpServer | Http2Server)[] = [];
 try {
   proxyDiscovery = await discoverTrustedProxies(logger);
   gatewayProxy = createGatewayProxy({
     upstreamHost,
     ports: {
       ...protocolPorts,
-      vless: process.env.V2RAY_VLESS_PORT ?? '53217',
-      vmess: process.env.V2RAY_VMESS_PORT ?? '53218',
-      trojan: process.env.V2RAY_TROJAN_PORT ?? '53219',
+      [PROTOCOL.VLESS]: process.env.V2RAY_VLESS_PORT ?? '53217',
+      [PROTOCOL.VMESS]: process.env.V2RAY_VMESS_PORT ?? '53218',
+      [PROTOCOL.TROJAN]: process.env.V2RAY_TROJAN_PORT ?? '53219',
     },
     blocklist: storedBlocklist,
     logger,
-    trustCloudflareHeaders: trustCloudflareHeaders === 'auto' ? 'auto' : trustCloudflareHeaders === 'true',
+    trustCloudflareHeaders,
     trustProxy: proxyDiscovery.trustProxy,
     logTraffic: true,
-    tunnelDiagnostics: tunnelDiagnostics === 'true',
-    onDiagnosticsChange: () => gatewayEvents.emit('status'),
+    tunnelDiagnostics,
+    onDiagnosticsChange: () => gatewayEvents.emit(GATEWAY_EVENT.STATUS),
     formatConnectionSnapshot: resourceHistory.formatConnectionSnapshot,
   });
   tunnels = createConnectionService({
@@ -107,7 +96,7 @@ try {
     httpUpgradeHost,
     xhttpHost,
     logger,
-    onChange: () => gatewayEvents.emit('connections'),
+    onChange: () => gatewayEvents.emit(GATEWAY_EVENT.CONNECTIONS),
     disconnect: gatewayProxy.disconnectTunnel,
     listIps: gatewayProxy.listTunnelIps,
     trafficUsage: resourceHistory.trafficUsage,
@@ -121,65 +110,72 @@ try {
   await shutdown();
   throw error;
 }
+if (!proxyDiscovery || !gatewayProxy || !tunnels) throw new Error('Gateway failed to start');
+const proxy = gatewayProxy;
+const connectionService = tunnels;
 
 const app = createGatewayApp({
   logger,
   accounts,
-  tunnels,
+  tunnels: connectionService,
   resourceHistory,
   ipDetails,
-  secureCookies: secureCookies === 'true',
-  blocklist: gatewayProxy.blocklist,
-  diagnostics: gatewayProxy.diagnosticsSnapshot,
+  secureCookies,
+  blocklist: proxy.blocklist,
+  diagnostics: proxy.diagnosticsSnapshot,
 });
-const server = createServer(gatewayProxy.createHandler(app, { tunnels }));
-gatewayProxy.attach(server, { tunnels });
+const server = createServer(proxy.createHandler(app, { tunnels: connectionService }));
+listeners.push(server);
+proxy.attach(server, { tunnels: connectionService });
 
 attachRealtime(server, {
   accounts,
-  tunnels,
+  tunnels: connectionService,
   blocklist: storedBlocklist,
-  secureCookies: secureCookies === 'true',
+  secureCookies,
   logger,
   ipDetails,
-  diagnostics: gatewayProxy.diagnosticsSnapshot,
+  diagnostics: proxy.diagnosticsSnapshot,
 });
 
-function serverError(error) {
+function serverError(error: Error) {
   logger.error({ err: error }, 'Gateway server error');
   process.exitCode = 1;
   shutdown();
 }
 server.on('error', serverError);
 if (grpcHost) {
-  grpcServer = gatewayProxy.createGrpcServer({ tunnels });
+  const grpcServer = proxy.createGrpcServer({ tunnels: connectionService });
+  listeners.push(grpcServer);
   grpcServer.on('error', serverError);
   grpcServer.listen(grpcPort, '0.0.0.0', () => {
-    logger.info({ transport: 'grpc', port: grpcPort }, `gRPC gateway listening on port ${grpcPort}`);
+    logger.info({ transport: TRANSPORT.GRPC, port: grpcPort }, `gRPC gateway listening on port ${grpcPort}`);
   });
 }
 if (httpUpgradeHost) {
-  registerTransport('httpupgrade');
-  httpUpgradeServer = gatewayProxy.createHttpUpgradeServer({ tunnels });
+  registerTransport(TRANSPORT.HTTPUPGRADE);
+  const httpUpgradeServer = proxy.createHttpUpgradeServer({ tunnels: connectionService });
+  listeners.push(httpUpgradeServer);
   httpUpgradeServer.on('error', serverError);
   httpUpgradeServer.listen(httpUpgradePort, '0.0.0.0', () => {
     logger.info(
-      { transport: 'httpupgrade', port: httpUpgradePort },
+      { transport: TRANSPORT.HTTPUPGRADE, port: httpUpgradePort },
       `HTTPUpgrade gateway listening on port ${httpUpgradePort}`,
     );
   });
 }
 if (xhttpHost) {
-  registerTransport('xhttp');
-  xhttpServer = gatewayProxy.createXhttpServer({ tunnels });
+  registerTransport(TRANSPORT.XHTTP);
+  const xhttpServer = proxy.createXhttpServer({ tunnels: connectionService });
+  listeners.push(xhttpServer);
   xhttpServer.on('error', serverError);
   xhttpServer.listen(xhttpPort, '0.0.0.0', () => {
-    logger.info({ transport: 'xhttp', port: xhttpPort }, `XHTTP gateway listening on port ${xhttpPort}`);
+    logger.info({ transport: TRANSPORT.XHTTP, port: xhttpPort }, `XHTTP gateway listening on port ${xhttpPort}`);
   });
 }
 
 server.listen(listenPort, '0.0.0.0', () => {
-  logger.info({ transport: 'ws', port: listenPort }, `WebSocket gateway listening on port ${listenPort}`);
+  logger.info({ transport: TRANSPORT.WS, port: listenPort }, `WebSocket gateway listening on port ${listenPort}`);
 });
 
 async function shutdown() {
@@ -188,10 +184,11 @@ async function shutdown() {
   proxyDiscovery?.close();
   gatewayProxy?.stop();
   await Promise.all(
-    [server, grpcServer, httpUpgradeServer, xhttpServer].filter(Boolean).map(
+    lodash.map(
+      listeners,
       (listener) =>
-        new Promise((resolve) => {
-          listener.close((error) => {
+        new Promise<void>((resolve) => {
+          listener.close((error?: Error) => {
             if (error) {
               logger.error({ err: error }, 'Gateway shutdown error');
               process.exitCode = 1;

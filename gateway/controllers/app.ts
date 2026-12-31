@@ -1,12 +1,33 @@
 import express from 'express';
 import { createAuth } from '../services';
-import { createAuthController } from './auth.ts';
-import { createUsersController } from './users.ts';
-import { createConnectionsController } from './connections.ts';
-import { createBlocklistController } from './blocklist.ts';
-import { createStatusController } from './status.ts';
-import { createResourceHistoryController } from './resource-history.ts';
-import { createPagesController } from './pages.ts';
+import {
+  createAuthController,
+  createUsersController,
+  createConnectionsController,
+  createBlocklistController,
+  createStatusController,
+  createResourceHistoryController,
+  createPagesController,
+} from './index.ts';
+
+import type {
+  Accounts,
+  BlocklistControls,
+  ConnectionService,
+  GatewayDiagnostics,
+  IpDetails,
+  ResourceHistory,
+} from '../shared';
+
+export type FrontendControllerOptions = {
+  blocklist: BlocklistControls;
+  accounts: Accounts;
+  tunnels: ConnectionService | undefined;
+  resourceHistory: ResourceHistory;
+  ipDetails: IpDetails;
+  diagnostics: GatewayDiagnostics;
+  secureCookies: boolean;
+};
 
 export function createFrontendController({
   blocklist,
@@ -16,7 +37,7 @@ export function createFrontendController({
   ipDetails,
   diagnostics,
   secureCookies = true,
-} = {}) {
+}: FrontendControllerOptions) {
   const router = express.Router({ strict: true, caseSensitive: true });
   const auth = createAuth({ accounts, secureCookies });
   router.use(auth.initialize);

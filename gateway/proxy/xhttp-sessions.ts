@@ -1,5 +1,6 @@
-import { constants } from 'node:http2';
+import { constants, type ServerHttp2Stream } from 'node:http2';
 import { PassThrough } from 'node:stream';
+import { REJECTION_REASON, XHTTP_MODE, type XhttpMode } from '../shared';
 
 const sessionTimeoutMs = 30_000;
 const maxSessions = 512;
@@ -7,22 +8,56 @@ const maxPackets = 30;
 const maxPacketBytes = 1_000_000;
 const maxBufferedBytes = 32_000_000;
 
-const cancel = (stream) => {
+const cancel = (stream: ServerHttp2Stream | null | undefined) => {
   if (stream && !stream.closed && !stream.destroyed) stream.close(constants.NGHTTP2_CANCEL);
 };
 
-export function createXhttpSessions(respond) {
-  const sessions = new Map();
+type XhttpPacket = {
+  sequence: number;
+  stream: ServerHttp2Stream;
+  bytes: number;
+  ready: boolean;
+  timer?: NodeJS.Timeout;
+  body?: Buffer;
+  stopReading: () => void;
+};
+
+type XhttpSession = {
+  key: string;
+  ip: string | null;
+  input: PassThrough;
+  download: ServerHttp2Stream | null;
+  upload: ServerHttp2Stream | null;
+  mode: XhttpMode | null;
+  packets: Map<number, XhttpPacket>;
+  nextSequence: number;
+  writing: boolean;
+  timer?: NodeJS.Timeout;
+};
+
+type XhttpSessionsRespond = (stream: ServerHttp2Stream, download: boolean, endStream?: boolean) => void;
+
+type OpenSessionOptions = {
+  key: string;
+  ip: string | null;
+  stream: ServerHttp2Stream;
+  method: string | undefined;
+  sequence: number | null;
+  reject: (status: number, reason: string) => undefined;
+};
+
+export function createXhttpSessions(respond: XhttpSessionsRespond) {
+  const sessions = new Map<string, XhttpSession>();
   let bufferedBytes = 0;
 
-  function release(session, packet) {
+  function release(session: XhttpSession, packet: XhttpPacket) {
     session.packets.delete(packet.sequence);
     clearTimeout(packet.timer);
     packet.stopReading();
     bufferedBytes -= packet.bytes;
   }
 
-  function close(session) {
+  function close(session: XhttpSession) {
     if (sessions.get(session.key) !== session) return;
     sessions.delete(session.key);
     clearTimeout(session.timer);
@@ -35,7 +70,7 @@ export function createXhttpSessions(respond) {
     }
   }
 
-  function pump(session) {
+  function pump(session: XhttpSession) {
     if (!session.download || session.writing || session.input.destroyed) return;
     const packet = session.packets.get(session.nextSequence);
     if (!packet?.ready) return;
@@ -49,11 +84,11 @@ export function createXhttpSessions(respond) {
     });
   }
 
-  function open({ key, ip, stream, method, sequence, reject }) {
+  function open({ key, ip, stream, method, sequence, reject }: OpenSessionOptions) {
     let session = sessions.get(key);
     if (!session) {
-      if (sequence !== null && sequence >= maxPackets) return reject(429, 'xhttp_packet_window');
-      if (sessions.size >= maxSessions) return reject(503, 'xhttp_session_limit');
+      if (sequence !== null && sequence >= maxPackets) return reject(429, REJECTION_REASON.XHTTP_PACKET_WINDOW);
+      if (sessions.size >= maxSessions) return reject(503, REJECTION_REASON.XHTTP_SESSION_LIMIT);
       session = {
         key,
         ip,
@@ -66,16 +101,18 @@ export function createXhttpSessions(respond) {
         writing: false,
       };
       sessions.set(key, session);
+      const created = session;
       session.timer = setTimeout(() => {
-        reject(408, 'xhttp_pairing_timeout');
-        close(session);
+        reject(408, REJECTION_REASON.XHTTP_PAIRING_TIMEOUT);
+        close(created);
       }, sessionTimeoutMs);
       session.timer.unref();
     }
-    if (session.ip !== ip) return reject(403, 'xhttp_session_ip_mismatch');
+    if (session.ip !== ip) return reject(403, REJECTION_REASON.XHTTP_SESSION_IP_MISMATCH);
+    const current = session;
 
     if (method === 'GET') {
-      if (session.download) return reject(409, 'xhttp_duplicate_download');
+      if (session.download) return reject(409, REJECTION_REASON.XHTTP_DUPLICATE_DOWNLOAD);
       session.download = stream;
       stream.once('close', () => close(session));
       stream.resume();
@@ -84,8 +121,8 @@ export function createXhttpSessions(respond) {
     }
 
     if (sequence === null) {
-      if (session.mode) return reject(409, 'xhttp_duplicate_or_mixed_upload');
-      session.mode = 'stream-up';
+      if (session.mode) return reject(409, REJECTION_REASON.XHTTP_DUPLICATE_OR_MIXED_UPLOAD);
+      session.mode = XHTTP_MODE.STREAM_UP;
       session.upload = stream;
       if (session.download) clearTimeout(session.timer);
       stream.once('close', () => {
@@ -99,36 +136,37 @@ export function createXhttpSessions(respond) {
       return undefined;
     }
 
-    if (session.mode === 'stream-up') return reject(409, 'xhttp_duplicate_or_mixed_upload');
+    if (session.mode === XHTTP_MODE.STREAM_UP) return reject(409, REJECTION_REASON.XHTTP_DUPLICATE_OR_MIXED_UPLOAD);
     if (sequence < session.nextSequence || session.packets.has(sequence)) {
-      return reject(409, 'xhttp_duplicate_packet');
+      return reject(409, REJECTION_REASON.XHTTP_DUPLICATE_PACKET);
     }
-    if (sequence - session.nextSequence >= maxPackets) return reject(429, 'xhttp_packet_window');
-    session.mode = 'packet-up';
-    const packet = {
+    if (sequence - session.nextSequence >= maxPackets) return reject(429, REJECTION_REASON.XHTTP_PACKET_WINDOW);
+    session.mode = XHTTP_MODE.PACKET_UP;
+    const packet: XhttpPacket = {
       sequence,
       stream,
       bytes: 0,
       ready: false,
+      stopReading: () => {},
     };
-    const chunks = [];
+    const chunks: Buffer[] = [];
     packet.stopReading = () => {
       stream.off('data', onData);
       stream.off('end', onEnd);
       chunks.length = 0;
     };
     session.packets.set(sequence, packet);
-    function discard(status, reason) {
-      release(session, packet);
+    function discard(status: number, reason: string) {
+      release(current, packet);
       reject(status, reason);
     }
-    function onData(chunk) {
+    function onData(chunk: Buffer) {
       if (packet.bytes + chunk.length > maxPacketBytes) {
-        discard(413, 'xhttp_packet_too_large');
+        discard(413, REJECTION_REASON.XHTTP_PACKET_TOO_LARGE);
         return undefined;
       }
       if (bufferedBytes + chunk.length > maxBufferedBytes) {
-        discard(503, 'xhttp_packet_buffer_limit');
+        discard(503, REJECTION_REASON.XHTTP_PACKET_BUFFER_LIMIT);
         return undefined;
       }
       chunks.push(chunk);
@@ -141,14 +179,14 @@ export function createXhttpSessions(respond) {
       packet.body = Buffer.concat(chunks, packet.bytes);
       packet.stopReading();
       packet.ready = true;
-      if (sequence === 0 && session.download) clearTimeout(session.timer);
+      if (sequence === 0 && current.download) clearTimeout(current.timer);
       respond(stream, false, true);
-      pump(session);
+      pump(current);
     }
-    packet.timer = setTimeout(() => discard(408, 'xhttp_packet_timeout'), sessionTimeoutMs);
+    packet.timer = setTimeout(() => discard(408, REJECTION_REASON.XHTTP_PACKET_TIMEOUT), sessionTimeoutMs);
     packet.timer.unref();
     stream.once('close', () => {
-      if (!packet.ready && session.packets.get(sequence) === packet) release(session, packet);
+      if (!packet.ready && current.packets.get(sequence) === packet) release(current, packet);
     });
     stream.on('data', onData);
     stream.once('end', onEnd);
@@ -157,7 +195,7 @@ export function createXhttpSessions(respond) {
 
   return {
     open,
-    start(key) {
+    start(key: string) {
       const session = sessions.get(key);
       if (session) pump(session);
     },

@@ -1,3 +1,5 @@
+import lodash from 'lodash';
+
 const gatewayPortDefaults = {
   GATEWAY_PORT: 53217,
   GATEWAY_GRPC_PORT: 53222,
@@ -5,14 +7,16 @@ const gatewayPortDefaults = {
   GATEWAY_XHTTP_PORT: 53233,
 };
 
-export function parsePort(value, name) {
+export type GatewayPortName = keyof typeof gatewayPortDefaults;
+
+export function parsePort(value: string | number | undefined, name: string): number {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!lodash.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`${name} must be a valid TCP port`);
   }
   return port;
 }
 
-export function readGatewayPort(name) {
+export function readGatewayPort(name: GatewayPortName): number {
   return parsePort(process.env[name] ?? gatewayPortDefaults[name], name);
 }

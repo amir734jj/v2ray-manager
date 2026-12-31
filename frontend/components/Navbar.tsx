@@ -1,3 +1,4 @@
+import lodash from 'lodash';
 import { Link } from 'preact-router/match';
 
 export default function Navbar({ user, pathname, onLogout }) {
@@ -25,7 +26,7 @@ export default function Navbar({ user, pathname, onLogout }) {
           Gateway manager
         </Link>
         <div class="d-flex flex-wrap align-items-center gap-3">
-          {links.map((link) => (
+          {lodash.map(links, (link) => (
             <Link
               key={link.href}
               href={link.href}

@@ -1,16 +1,30 @@
 import { Worker } from 'node:worker_threads';
+import lodash from 'lodash';
 import * as Comlink from 'comlink';
 import nodeEndpoint from 'comlink/dist/esm/node-adapter.mjs';
-import { BACKGROUND_WORKER_MESSAGE as MESSAGE } from './background-worker-messages.ts';
+import { BACKGROUND_WORKER_MESSAGE as MESSAGE } from './index.ts';
 import type {
   ActivityEntry,
+  ActivityObservation,
   BackgroundWorkerApi,
   BackgroundWorkerEvent,
+  ConnectionSnapshotPayload,
+  DestinationListEntry,
+  DestinationObservation,
+  DestinationSearchOptions,
+  DestinationSearchResult,
+  DestinationSummaries,
   InitialState,
+  ResourceHistoryResult,
+  ResourceSample,
   SerializedError,
+  TrafficCounterEntries,
+  TrafficCounterValue,
+  TrafficHistoryResult,
+  TrafficSample,
   TrafficSnapshot,
   WorkerResult,
-} from './background-worker-api.ts';
+} from './index.ts';
 
 type RemoteApi = Comlink.Remote<BackgroundWorkerApi>;
 type BackgroundWorkerClientEvent =
@@ -29,7 +43,7 @@ function unwrap<T>(result: WorkerResult<T>): T {
   throw restoreError(result?.error ?? { message: 'Background worker request failed' });
 }
 
-export async function createBackgroundWorker(path) {
+export async function createBackgroundWorker(path: string) {
   let worker: Worker | null = null;
   let ready: Promise<WorkerContext> | null = null;
   let active: WorkerContext | null = null;
@@ -74,7 +88,7 @@ export async function createBackgroundWorker(path) {
     if (ready) return ready;
     const instance = new Worker(new URL('./background-worker.ts', import.meta.url), { workerData: { path } });
     worker = instance;
-    let rejectFailure;
+    let rejectFailure!: (error: Error) => void;
     const failure = new Promise<never>((_, reject) => {
       rejectFailure = reject;
     });
@@ -95,7 +109,7 @@ export async function createBackgroundWorker(path) {
         await Promise.race([context.remote.subscribe(Comlink.proxy(handleEvent)), failure]);
         return context;
       } catch (error) {
-        fail(error);
+        fail(lodash.isError(error) ? error : new Error(String(error)));
         instance.terminate().catch(() => {});
         throw error;
       }
@@ -113,65 +127,80 @@ export async function createBackgroundWorker(path) {
   await start();
   return {
     trafficUsage: {
-      snapshot: () => state,
-      subscribe(callback) {
+      snapshot: (): TrafficSnapshot => state,
+      subscribe(callback: (event: BackgroundWorkerClientEvent) => void) {
         listener = callback;
         return () => {
           if (listener === callback) listener = () => {};
         };
       },
-      enqueue(sample, counters, ids) {
+      enqueue(sample: TrafficSample, counters: Iterable<[string, TrafficCounterValue]>, ids: string[]) {
         if (closed) throw new Error('Background worker is closed');
-        const pairs = [...counters];
+        const pairs: TrafficCounterEntries = [...counters];
         void start()
           .then((context) => Promise.race([context.remote.enqueue(sample, pairs, ids), context.failure]))
           .catch((error) => notify({ type: MESSAGE.FAILURE, error }));
       },
-      async record(sample, counters, ids, resetId) {
+      async record(
+        sample: TrafficSample,
+        counters: Iterable<[string, TrafficCounterValue]>,
+        ids: string[],
+        resetId?: string,
+      ): Promise<TrafficSnapshot> {
         state = await invoke((remote) => remote.record(sample, [...counters], ids, resetId));
         return state;
       },
-      async remove(id) {
+      async remove(id: string): Promise<TrafficSnapshot> {
         state = await invoke((remote) => remote.removeTraffic(id));
         return state;
       },
-      history(ids, range, options) {
+      history(
+        ids: string[],
+        range: string | undefined,
+        options?: { breakdown?: boolean },
+      ): Promise<TrafficHistoryResult> {
         return invoke((remote) => remote.history(ids, range, options));
       },
     },
     subscriptionActivity: {
-      snapshot: (id) => activity.get(id),
-      async record(observations) {
+      snapshot: (id: string): ActivityEntry | undefined => activity.get(id),
+      async record(observations: ActivityObservation[]): Promise<void> {
         activity = new Map(await invoke((remote) => remote.recordActivity(observations)));
       },
-      async remove(id) {
+      async remove(id: string): Promise<void> {
         activity = new Map(await invoke((remote) => remote.removeActivity(id)));
       },
     },
     destinations: {
-      getRetentionHours: () => retentionHours,
-      async setRetentionHours(hours) {
-        retentionHours = await invoke((remote) => remote.setDestinationsRetention(hours));
+      getRetentionHours: (): number => retentionHours,
+      async setRetentionHours(hours: unknown): Promise<void> {
+        retentionHours = await invoke((remote) => remote.setDestinationsRetention(hours as number));
       },
-      listMany(ids) {
+      listMany(ids: string[]): Promise<Map<string, DestinationListEntry[]>> {
         return invoke((remote) => remote.listDestinations(ids));
       },
-      record(observations, ids) {
+      record(observations: DestinationObservation[], ids: string[]): Promise<void> {
         return invoke((remote) => remote.recordDestinations(observations, ids));
       },
-      search(options) {
+      search(options: DestinationSearchOptions): Promise<DestinationSearchResult> {
         return invoke((remote) => remote.searchDestinations(options));
       },
-      remove(id) {
+      remove(id: string): Promise<void> {
         return invoke((remote) => remote.removeDestinations(id));
       },
     },
-    async classify(groups, hours) {
+    async classify(
+      groups: [string, { domain?: string }[]][],
+      hours: number,
+    ): Promise<Map<string, DestinationSummaries[string]>> {
       return new Map(Object.entries(await invoke((remote) => remote.summarize(groups, hours))));
     },
-    formatConnectionSnapshot: (snapshot) => invoke((remote) => remote.formatConnectionSnapshot(snapshot)),
-    recordResourceSample: (sample) => invoke((remote) => remote.recordResourceSample(sample)),
-    readResourceHistory: (range) => invoke((remote) => remote.readResourceHistory(range)),
+    formatConnectionSnapshot: (snapshot: ConnectionSnapshotPayload): Promise<string> =>
+      invoke((remote) => remote.formatConnectionSnapshot(snapshot)),
+    recordResourceSample: (sample: ResourceSample): Promise<void> =>
+      invoke((remote) => remote.recordResourceSample(sample)),
+    readResourceHistory: (range: string): Promise<ResourceHistoryResult> =>
+      invoke((remote) => remote.readResourceHistory(range)),
     async close() {
       if (closed) return;
       closed = true;

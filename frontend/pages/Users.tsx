@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { api, errorMessage, useResource } from '..';
+import lodash from 'lodash';
+import { api, errorMessage, formatDateTime, useResource } from '..';
 
 function UserList() {
   const { data, error: refreshError, loading, refresh } = useResource('/api/users');
@@ -11,7 +12,7 @@ function UserList() {
     setError('');
     try {
       await api.post(`/api/users/${id}/activate`);
-      await refresh();
+      refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -37,7 +38,7 @@ function UserList() {
       {loading && <p role="status">Loading users...</p>}
       {data && (
         <div class="d-grid gap-3">
-          {data.users.map((account) => (
+          {lodash.map(data.users, (account) => (
             <article class="card" key={account.id} aria-labelledby={`user-${account.id}`}>
               <div class="card-body d-flex flex-wrap justify-content-between align-items-start gap-2">
                 <div class="mw-100">
@@ -46,7 +47,7 @@ function UserList() {
                   </h2>
                   <div class="small text-body-secondary">{account.admin ? 'Administrator' : 'Viewer'}</div>
                   <div class="small text-body-secondary">
-                    Registered <time dateTime={account.createdAt}>{new Date(account.createdAt).toLocaleString()}</time>
+                    Registered <time dateTime={account.createdAt}>{formatDateTime(account.createdAt)}</time>
                   </div>
                 </div>
                 <span class={`badge ${account.active ? 'text-bg-success' : 'text-bg-warning'}`}>

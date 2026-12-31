@@ -1,13 +1,15 @@
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import lodash from 'lodash';
 import { clampChroma, converter, differenceCiede2000, formatHex } from 'culori';
-import { api, errorMessage } from '..';
+import { COLLECTION_STATUS } from '@v2ray-manager/gateway/shared';
+import { api, errorMessage, formatDateTime } from '..';
 import { Table } from '../components';
 
 const colorDistance = differenceCiede2000();
 const toRgb = converter('rgb');
-const colorCandidates = [0.64, 0.75].flatMap((lightness) =>
-  Array.from({ length: 24 }, (_, index) => ({
+const colorCandidates = lodash.flatMap([0.64, 0.75], (lightness) =>
+  lodash.times(24, (index) => ({
     hue: index * 15,
     color: toRgb(
       clampChroma(
@@ -30,16 +32,16 @@ function categoryColor(index: number | null) {
   while (categoryPalette.length <= index && colorCandidates.length) {
     let bestIndex = 0;
     let bestDistance = -Infinity;
-    colorCandidates.forEach((candidate, candidateIndex) => {
+    lodash.forEach(colorCandidates, (candidate, candidateIndex) => {
       const distance = categoryPalette.length
-        ? Math.min(...categoryPalette.map((color) => colorDistance(candidate.color, color)))
+        ? lodash.min(lodash.map(categoryPalette, (color) => colorDistance(candidate.color, color)))
         : -Math.abs(candidate.hue - 240);
       if (distance > bestDistance) {
         bestDistance = distance;
         bestIndex = candidateIndex;
       }
     });
-    categoryPalette.push(colorCandidates.splice(bestIndex, 1)[0].color);
+    categoryPalette.push(lodash.pullAt(colorCandidates, bestIndex)[0].color);
   }
   if (index < categoryPalette.length) return formatHex(categoryPalette[index]);
   return formatHex({
@@ -55,13 +57,13 @@ function CategoryBarChart({ summaries }) {
   for (const summary of summaries) {
     for (const category of summary.categories ?? []) categoryIndexes.set(category.name, category.colorIndex);
   }
-  const categories = [...categoryIndexes].sort(([a], [b]) => a.localeCompare(b));
+  const categories = lodash.sortBy(Array.from(categoryIndexes), ([category]) => category);
 
   return (
     <div>
       {categories.length > 0 && (
         <div class="d-flex flex-wrap gap-3 mb-3 small" aria-label="Category legend">
-          {categories.map(([category, index]) => (
+          {lodash.map(categories, ([category, index]) => (
             <span key={category} class="text-break">
               <span
                 aria-hidden="true"
@@ -79,8 +81,8 @@ function CategoryBarChart({ summaries }) {
         </div>
       )}
       <div class="d-grid gap-3">
-        {summaries.map((summary) => {
-          const segments = [...(summary.categories ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+        {lodash.map(summaries, (summary) => {
+          const segments = lodash.sortBy(summary.categories ?? [], 'name');
           return (
             <div key={summary.subscriptionId}>
               <div class="d-flex justify-content-between gap-2 mb-1">
@@ -92,9 +94,15 @@ function CategoryBarChart({ summaries }) {
                   class="d-flex overflow-hidden rounded"
                   style={{ height: '1.75rem' }}
                   role="img"
-                  aria-label={`${summary.subscriptionName}: ${segments.map((category) => `${category.name} ${category.count} domains (${category.percentage}%)`).join(', ')}`}
+                  aria-label={`${summary.subscriptionName}: ${lodash.join(
+                    lodash.map(
+                      segments,
+                      (category) => `${category.name} ${category.count} domains (${category.percentage}%)`,
+                    ),
+                    ', ',
+                  )}`}
                 >
-                  {segments.map((category) => (
+                  {lodash.map(segments, (category) => (
                     <div
                       key={category.name}
                       title={`${category.name}: ${category.count} domains (${category.percentage}%)`}
@@ -278,7 +286,9 @@ function DestinationList() {
           {data.destinationStats.error}
         </div>
       )}
-      {data?.destinationStats?.status === 'loading' && <p role="status">Waiting for the V2Ray destination stream...</p>}
+      {data?.destinationStats?.status === COLLECTION_STATUS.LOADING && (
+        <p role="status">Waiting for the V2Ray destination stream...</p>
+      )}
       {loading && <p role="status">Loading destinations...</p>}
       {data && (
         <>
@@ -314,18 +324,21 @@ function DestinationList() {
                       not exact usage or guaranteed intent.
                     </p>
                     <div class="d-grid gap-2">
-                      {data.destinationSummaries.map((summary) => (
+                      {lodash.map(data.destinationSummaries, (summary) => (
                         <div class="border rounded p-3" key={summary.subscriptionId}>
                           <div class="fw-semibold text-break">{summary.subscriptionName}</div>
                           <p class="mb-1">{summary.sentence}</p>
                           {summary.categories?.length > 0 && (
                             <p class="small text-body-secondary mb-0">
-                              {summary.categories.slice(0, 4).map((category, index) => (
-                                <Fragment key={category.name}>
-                                  {index > 0 && ' | '}
-                                  {category.name} <span class="font-monospace">{category.percentage}%</span>
-                                </Fragment>
-                              ))}{' '}
+                              {lodash.map(
+                                lodash.take(summary.categories, 4),
+                                (category: { name: string; percentage: number }, index) => (
+                                  <Fragment key={category.name}>
+                                    {index > 0 && ' | '}
+                                    {category.name} <span class="font-monospace">{category.percentage}%</span>
+                                  </Fragment>
+                                ),
+                              )}{' '}
                               —{summary.domainCount} domains in
                               {summary.retentionHours} hours
                             </p>
@@ -354,14 +367,14 @@ function DestinationList() {
             <div id="destination-domains" hidden={!domainsOpen}>
               {domainsOpen && (
                 <Table headings={['Domain', 'Subscription', 'Last observed']}>
-                  {data.destinations.map((destination) => (
+                  {lodash.map(data.destinations, (destination) => (
                     <tr key={`${destination.subscriptionId}:${destination.domain}`}>
                       <th scope="row">
                         <code class="text-break">{destination.domain}</code>
                       </th>
                       <td class="text-break">{destination.subscriptionName}</td>
                       <td>
-                        <time dateTime={destination.lastSeen}>{new Date(destination.lastSeen).toLocaleString()}</time>
+                        <time dateTime={destination.lastSeen}>{formatDateTime(destination.lastSeen)}</time>
                       </td>
                     </tr>
                   ))}
@@ -386,7 +399,7 @@ function DestinationList() {
             class="btn btn-outline-primary"
             type="button"
             disabled={loading || search.cursors.length === 1}
-            onClick={() => navigate({ ...search, cursors: search.cursors.slice(0, -1) })}
+            onClick={() => navigate({ ...search, cursors: lodash.dropRight(search.cursors, 1) })}
           >
             Previous
           </button>

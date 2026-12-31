@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
 import lodash from 'lodash';
 import prettyBytes from 'pretty-bytes';
+import { DIAGNOSTICS_EVENT_TYPE, DIAGNOSTICS_SEVERITY, DIAGNOSTICS_SIDE } from '@v2ray-manager/gateway/shared';
+import { DateTime } from 'luxon';
 import { errorMessage } from '..';
-import Table from './Table.tsx';
+import { Table } from './index.ts';
 
 function eventLabel(event) {
-  if (event.type === 'rejected') return `Upgrade rejected (HTTP ${event.statusCode})`;
+  if (event.type === DIAGNOSTICS_EVENT_TYPE.REJECTED) return `Upgrade rejected (HTTP ${event.statusCode})`;
   if (event.gatewayReason) return 'Gateway closed tunnel';
-  if (event.socketError) return `${event.socketError.side === 'upstream' ? 'Upstream' : 'Client-facing'} socket error`;
+  if (event.socketError) {
+    return `${event.socketError.side === DIAGNOSTICS_SIDE.UPSTREAM ? 'Upstream' : 'Client-facing'} socket error`;
+  }
   if (event.statusCode !== null && event.statusCode !== 101)
     return `Upstream rejected upgrade (HTTP ${event.statusCode})`;
   if (event.hadError) return 'Socket closed with an error';
@@ -58,18 +62,21 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
   useEffect(() => setCopied(false), [lastUpdatedAt, subscription, stale, status.diagnostics?.enabled]);
   const { diagnostics } = status;
   const badge = diagnosticsBadge(stale, diagnostics);
-  const names = new Map(connections.map((connection) => [connection.id, connection.name]));
-  for (const event of diagnostics?.recentEvents ?? []) {
+  const names = new Map(lodash.map(connections, (connection): [string, string] => [connection.id, connection.name]));
+  lodash.forEach(diagnostics?.recentEvents ?? [], (event) => {
     if (event.tunnelId && !names.has(event.tunnelId))
       names.set(event.tunnelId, event.subscriptionName ?? event.tunnelId);
-  }
-  const events = (diagnostics?.recentEvents ?? []).filter((event) => !subscription || event.tunnelId === subscription);
+  });
+  const events = lodash.filter(
+    diagnostics?.recentEvents ?? [],
+    (event) => !subscription || event.tunnelId === subscription,
+  );
 
   async function copy() {
     setCopied(false);
     setCopyError('');
     const report = {
-      capturedAt: new Date().toISOString(),
+      capturedAt: DateTime.now().toUTC().toISO()!,
       lastDashboardUpdateAt: lastUpdatedAt,
       dashboardDataStale: stale,
       subscriptionId: subscription || null,
@@ -145,17 +152,18 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
                   onChange={(event) => setSubscription(event.currentTarget.value)}
                 >
                   <option value="">All subscriptions / unassigned attempts</option>
-                  {lodash
-                    .sortBy(
-                      [...names],
+                  {lodash.map(
+                    lodash.sortBy(
+                      Array.from(names),
                       ([, name]) => name.toLowerCase(),
                       ([id]) => id,
-                    )
-                    .map(([id, name]) => (
+                    ),
+                    ([id, name]) => (
                       <option key={id} value={id}>
                         {name}
                       </option>
-                    ))}
+                    ),
+                  )}
                 </select>
               </div>
               <button type="button" class="btn btn-outline-secondary flex-shrink-0" onClick={copy}>
@@ -168,7 +176,7 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
               </div>
             )}
             <Table headings={['Observed (UTC)', 'Subscription / IP', 'Protocol', 'Event details']}>
-              {events.map((event, index) => (
+              {lodash.map(events, (event, index) => (
                 // Events can repeat within the same millisecond; the index keeps otherwise-identical rows distinct.
                 // eslint-disable-next-line react/no-array-index-key
                 <tr key={`${event.connectionId}:${event.type}:${event.observedAt}:${index}`}>
@@ -183,7 +191,9 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
                   <td>
                     <details>
                       <summary>
-                        <span class={`badge ${event.severity === 'warning' ? 'text-bg-warning' : 'text-bg-secondary'}`}>
+                        <span
+                          class={`badge ${event.severity === DIAGNOSTICS_SEVERITY.WARNING ? 'text-bg-warning' : 'text-bg-secondary'}`}
+                        >
                           {eventLabel(event)}
                         </span>
                       </summary>

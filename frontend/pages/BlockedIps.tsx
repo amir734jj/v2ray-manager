@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import lodash from 'lodash';
 import { api, errorMessage, useResource } from '..';
 import { Table } from '../components';
 
@@ -12,7 +13,7 @@ export default function BlockedIps({ user }) {
     setError('');
     try {
       await api.post(path, { ip });
-      await refresh();
+      refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -70,7 +71,7 @@ export default function BlockedIps({ user }) {
             </form>
           )}
           <Table headings={['IP address', ...(user.admin ? ['Action'] : [])]}>
-            {status.blockedIPs.map((ip) => (
+            {lodash.map(status.blockedIPs, (ip) => (
               <tr key={ip}>
                 <th scope="row" class="font-monospace">
                   {ip}

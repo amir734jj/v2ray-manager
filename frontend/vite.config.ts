@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
+import lodash from 'lodash';
 import { defineConfig } from 'vite';
-import { readGatewayPort } from '@v2ray-manager/gateway/config/config';
+import { readGatewayPort } from '@v2ray-manager/gateway/config';
 
 const gateway = `http://127.0.0.1:${readGatewayPort('GATEWAY_PORT')}`;
 
@@ -21,7 +22,9 @@ export default defineConfig({
       ],
       output: {
         assetFileNames: (asset) =>
-          asset.names.includes('access-notice.css') ? 'assets/access-notice.css' : 'assets/[name]-[hash][extname]',
+          lodash.includes(asset.names, 'access-notice.css')
+            ? 'assets/access-notice.css'
+            : 'assets/[name]-[hash][extname]',
       },
     },
   },
