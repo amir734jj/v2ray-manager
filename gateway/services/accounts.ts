@@ -22,7 +22,7 @@ const deriveKeyAsync = (password: string, salt: string, keylen: number, options:
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const legacyKeyOptions: ScryptOptions = { N: 32768, maxmem: 64 * 1024 * 1024 };
 const legacyHashPattern = /^[a-f0-9]{32}:[a-f0-9]{128}$/;
-const argonOptions = {
+const argonOptions: argon2.HashOptions = {
   type: argon2.argon2id,
   memoryCost: 19456,
   timeCost: 2,

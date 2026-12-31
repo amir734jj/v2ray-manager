@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import type { JSX } from 'preact';
+import type { TargetedSubmitEvent } from 'preact';
 import { Link } from 'preact-router/match';
 import { api, errorMessage } from '..';
 
@@ -18,7 +18,7 @@ export default function AccountForm({ registering, onSuccess, notice }: AccountF
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function submit(event: JSX.TargetedSubmitEvent<HTMLFormElement>): Promise<void> {
+  async function submit(event: TargetedSubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const body = Object.fromEntries(new FormData(event.currentTarget));
     setBusy(true);

@@ -1,6 +1,6 @@
 FROM node:lts-bookworm-slim AS frontend-build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY frontend/package.json ./frontend/
 COPY gateway/package.json ./gateway/
 RUN npm ci --workspace frontend
@@ -12,7 +12,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY frontend/package.json ./frontend/
 COPY gateway/package.json ./gateway/
 RUN npm ci --workspace gateway --omit=dev

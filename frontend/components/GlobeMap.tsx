@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
+import type { TargetedPointerEvent } from 'preact';
 import { geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
 import { feature, mesh } from 'topojson-client';
 import type { Topology } from 'topojson-specification';
@@ -255,12 +255,12 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
     if (places.length) setView(initialView(places));
   }
 
-  function pointerDown(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
+  function pointerDown(event: TargetedPointerEvent<HTMLDivElement>): void {
     drag.current = { x: event.clientX, y: event.clientY, longitude: view.longitude, latitude: view.latitude };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
-  function pointerMove(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
+  function pointerMove(event: TargetedPointerEvent<HTMLDivElement>): void {
     const active = drag.current;
     if (!active) return;
     const degreesPerPixel = 180 / Math.PI / (BASE_SCALE * viewRef.current.zoom);
@@ -273,7 +273,7 @@ export default function GlobeMap({ clientGroups = [] }: GlobeMapProps) {
     setView((previous) => ({ ...previous, longitude, latitude }));
   }
 
-  function pointerUp(event: JSX.TargetedPointerEvent<HTMLDivElement>): void {
+  function pointerUp(event: TargetedPointerEvent<HTMLDivElement>): void {
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
