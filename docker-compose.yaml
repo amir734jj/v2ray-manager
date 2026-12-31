@@ -77,5 +77,21 @@ services:
       retries: 3
       start_period: 10s
 
+  # One-off subscription tester; only runs when invoked explicitly:
+  #   docker compose run --rm client-test -u admin -p secret -s "My subscription"
+  client-test:
+    build:
+      context: .
+      dockerfile: client-test/Dockerfile
+    profiles: ["client-test"]
+    environment:
+      - GATEWAY_URL=${GATEWAY_URL-http://gateway:53217}
+      - GATEWAY_USERNAME=${GATEWAY_USERNAME:-}
+      - GATEWAY_PASSWORD=${GATEWAY_PASSWORD:-}
+      - SUBSCRIPTION=${SUBSCRIPTION:-}
+      - TEST_TARGET=${TEST_TARGET:-https://www.gstatic.com/generate_204}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   gateway-metrics:

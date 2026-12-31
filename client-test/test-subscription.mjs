@@ -1,0 +1,407 @@
+#!/usr/bin/env node
+// Tests every connection combination of a subscription through a real Xray-core
+// client (the core v2rayNG uses). Each combination gets its own client config and
+// SOCKS inbound, and is checked by fetching a test URL through it.
+
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+
+const PROXY_PROTOCOLS = new Set(['vless', 'vmess', 'trojan', 'shadowsocks']);
+const DEFAULT_TARGET = 'https://www.gstatic.com/generate_204';
+
+const USAGE = `Tests every connection combination of a subscription through Xray-core.
+
+Usage: test-subscription.mjs [options]
+
+Options:
+  -s, --subscription <name|id>  Subscription to test (prompts when omitted on a TTY)
+  -u, --username <name>         Gateway account (or GATEWAY_USERNAME)
+  -p, --password <password>     Gateway password (or GATEWAY_PASSWORD)
+      --cookie <cookie>         Existing gateway session cookie instead of a login
+      --gateway <url>           Gateway base URL (default http://127.0.0.1:53217 or GATEWAY_URL)
+      --target <url>            URL fetched through each tunnel (default ${DEFAULT_TARGET})
+      --timeout <seconds>       Per-combination fetch timeout (default 15)
+  -j, --concurrency <n>         Combinations tested in parallel (default 4)
+      --xray <path>             Xray-core binary (default xray or XRAY_BINARY)
+      --base-port <port>        First local SOCKS port (default 20808)
+      --report <file>           Write the results as JSON
+      --list                    List subscriptions and exit
+  -h, --help                    Show this help
+`;
+
+function parseOptions() {
+  const { values } = parseArgs({
+    options: {
+      subscription: { type: 'string', short: 's' },
+      username: { type: 'string', short: 'u' },
+      password: { type: 'string', short: 'p' },
+      cookie: { type: 'string' },
+      gateway: { type: 'string' },
+      target: { type: 'string' },
+      timeout: { type: 'string' },
+      concurrency: { type: 'string', short: 'j' },
+      xray: { type: 'string' },
+      'base-port': { type: 'string' },
+      report: { type: 'string' },
+      list: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  return {
+    subscription: values.subscription ?? process.env.SUBSCRIPTION,
+    username: values.username ?? process.env.GATEWAY_USERNAME,
+    password: values.password ?? process.env.GATEWAY_PASSWORD,
+    cookie: values.cookie ?? process.env.GATEWAY_SESSION,
+    gateway: values.gateway ?? process.env.GATEWAY_URL ?? 'http://127.0.0.1:53217',
+    target: values.target ?? process.env.TEST_TARGET ?? DEFAULT_TARGET,
+    timeout: positiveNumber('timeout', values.timeout ?? process.env.TEST_TIMEOUT ?? '15'),
+    concurrency: positiveNumber('concurrency', values.concurrency ?? process.env.TEST_CONCURRENCY ?? '4'),
+    xray: values.xray ?? process.env.XRAY_BINARY ?? 'xray',
+    basePort: positiveNumber('base-port', values['base-port'] ?? process.env.TEST_BASE_PORT ?? '20808'),
+    report: values.report,
+    list: Boolean(values.list),
+    help: Boolean(values.help),
+  };
+}
+
+function positiveNumber(name, value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`--${name} must be a positive number`);
+  return parsed;
+}
+
+async function describeError(response) {
+  const text = await response.text();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.error === 'string') return parsed.error;
+  } catch {
+    // Not JSON; fall through to the raw body.
+  }
+  return text.trim() || response.statusText;
+}
+
+async function authenticate(gateway, { username, password, cookie }) {
+  if (cookie) {
+    if (cookie.includes('=')) return cookie;
+    const name = gateway.startsWith('https:') ? '__Host-gateway_session' : 'gateway_session';
+    return `${name}=${cookie}`;
+  }
+  if (!username || !password) {
+    throw new Error('Provide --username and --password (or GATEWAY_USERNAME/GATEWAY_PASSWORD) or --cookie');
+  }
+  const response = await fetch(`${gateway}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: new URL(gateway).origin },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!response.ok) throw new Error(`Login failed (HTTP ${response.status}): ${await describeError(response)}`);
+  const cookies = response.headers.getSetCookie().map((value) => value.split(';')[0]);
+  if (!cookies.length) throw new Error('Login response did not return a session cookie');
+  return cookies.join('; ');
+}
+
+async function apiJson(gateway, path, cookie) {
+  const response = await fetch(`${gateway}${path}`, { headers: { cookie } });
+  if (!response.ok) throw new Error(`${path} failed (HTTP ${response.status}): ${await describeError(response)}`);
+  return response.json();
+}
+
+function describeConnection(connection) {
+  const flags = [];
+  if (!connection.enabled) flags.push('disabled');
+  if (connection.syncStatus && connection.syncStatus !== 'applied') flags.push(connection.syncStatus);
+  return `${connection.name} (${connection.id})${flags.length ? ` [${flags.join(', ')}]` : ''}`;
+}
+
+async function listSubscriptions(gateway, cookie) {
+  const snapshot = await apiJson(gateway, '/api/connections', cookie);
+  return snapshot.connections ?? [];
+}
+
+async function selectSubscription(connections, query, interactive) {
+  if (!connections.length) throw new Error('The gateway has no subscriptions');
+  if (!query) {
+    const listing = connections.map((connection) => `  ${describeConnection(connection)}`).join('\n');
+    if (!interactive) throw new Error(`Choose a subscription with --subscription <name|id>. Available:\n${listing}`);
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      console.log(`Subscriptions:\n${listing}`);
+      const index = Number((await prompt.question('Select a subscription: ')).trim()) - 1;
+      if (!Number.isInteger(index) || index < 0 || index >= connections.length) throw new Error('Invalid selection');
+      return connections[index];
+    } finally {
+      prompt.close();
+    }
+  }
+  const exactId = connections.find((connection) => connection.id === query);
+  if (exactId) return exactId;
+  const lower = query.toLowerCase();
+  const exactName = connections.filter((connection) => connection.name.toLowerCase() === lower);
+  if (exactName.length === 1) return exactName[0];
+  const partial = connections.filter((connection) => connection.name.toLowerCase().includes(lower));
+  if (partial.length === 1) return partial[0];
+  const listing = connections.map((connection) => `  ${describeConnection(connection)}`).join('\n');
+  throw new Error(`Subscription "${query}" not found. Available:\n${listing}`);
+}
+
+function combinationKeys(profiles) {
+  return profiles.map((profile) => (typeof profile === 'string' ? profile : profile.key)).filter(Boolean);
+}
+
+function describeKey(key) {
+  const [protocol, ...rest] = key.split('-');
+  if (!rest.length) return `${protocol} / ws`;
+  if (rest[0] === 'xhttp') {
+    const [alpn, ...mode] = rest.slice(1);
+    return `${protocol} / xhttp ${alpn} ${mode.join('-') || 'stream-one'}`;
+  }
+  return `${protocol} / ${rest.join('-')}`;
+}
+
+function prepareClientConfig(config, socksPort) {
+  const prepared = structuredClone(config);
+  const outbound = (prepared.outbounds ?? []).find((item) => PROXY_PROTOCOLS.has(item.protocol));
+  if (!outbound) throw new Error('client config has no proxy outbound');
+  // As the first outbound the proxy becomes the default route; dns/routing are dropped so the
+  // test does not depend on geoip.dat or DoH resolvers.
+  delete prepared.dns;
+  delete prepared.routing;
+  prepared.log = { loglevel: 'warning' };
+  prepared.outbounds = [outbound, { tag: 'direct', protocol: 'freedom' }, { tag: 'blocked', protocol: 'blackhole' }];
+  const inbound = prepared.inbounds?.[0] ?? {};
+  prepared.inbounds = [
+    {
+      ...inbound,
+      listen: '127.0.0.1',
+      port: socksPort,
+      protocol: 'socks',
+      settings: { ...inbound.settings, udp: true },
+    },
+  ];
+  return prepared;
+}
+
+function canConnect(port) {
+  return new Promise((resolve) => {
+    const socket = connect({ port, host: '127.0.0.1' });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+}
+
+async function waitForPort(port, child, logs) {
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    if (child.exitCode !== null) {
+      throw new Error(`xray exited with code ${child.exitCode}: ${logs().trim() || 'no output'}`);
+    }
+    if (await canConnect(port)) return;
+    if (Date.now() > deadline) throw new Error(`xray did not listen on 127.0.0.1:${port}: ${logs().trim()}`);
+    await delay(50);
+  }
+}
+
+function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
+  return new Promise((resolve, reject) => {
+    const curl = spawn(
+      'curl',
+      [
+        '--silent',
+        '--show-error',
+        '--noproxy',
+        '',
+        '--socks5-hostname',
+        `127.0.0.1:${port}`,
+        '--max-time',
+        String(timeoutSeconds),
+        '--output',
+        bodyFile,
+        '--write-out',
+        '%{http_code} %{time_total}',
+        target,
+      ],
+      { windowsHide: true },
+    );
+    let stdout = '';
+    let stderr = '';
+    curl.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    curl.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    curl.once('error', reject);
+    curl.once('close', (code) => {
+      const [statusText, timeText] = stdout.trim().split(' ');
+      const status = Number(statusText);
+      if (code !== 0 || !Number.isFinite(status) || status === 0) {
+        reject(new Error(`curl exited with ${code}: ${stderr.trim() || 'no response'}`));
+        return;
+      }
+      resolve({ status, ms: Math.round(Number(timeText) * 1000) });
+    });
+  });
+}
+
+async function stopProcess(child) {
+  if (child.exitCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill();
+  await Promise.race([exited, delay(3000)]);
+  if (child.exitCode === null) child.kill('SIGKILL');
+}
+
+async function testCombination({ key, config, port, options, workDir }) {
+  if (!config) return { key, ok: false, status: null, ms: null, error: 'gateway returned no client config' };
+  const configFile = join(workDir, `${key}.json`);
+  const bodyFile = join(workDir, `${key}.body`);
+  try {
+    await writeFile(configFile, JSON.stringify(prepareClientConfig(config, port)));
+  } catch (error) {
+    return { key, ok: false, status: null, ms: null, error: error.message };
+  }
+  const child = spawn(options.xray, ['run', '-config', configFile], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let logs = '';
+  const capture = (chunk) => {
+    logs = `${logs}${chunk}`.slice(-4000);
+  };
+  child.stdout.on('data', capture);
+  child.stderr.on('data', capture);
+  try {
+    await waitForPort(port, child, () => logs);
+    const { status, ms } = await requestThroughProxy(port, options.target, options.timeout, bodyFile);
+    const ok = status >= 200 && status < 400;
+    return { key, ok, status, ms, error: ok ? null : `HTTP ${status}` };
+  } catch (error) {
+    return { key, ok: false, status: null, ms: null, error: error.message.trim() };
+  } finally {
+    await stopProcess(child);
+  }
+}
+
+async function runPool(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function run() {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+}
+
+function xrayVersion(xray) {
+  const result = spawnSync(xray, ['version'], { encoding: 'utf8', windowsHide: true });
+  if (result.error) {
+    throw new Error(
+      `Xray binary "${xray}" could not be executed (${result.error.message}). ` +
+        'Pass --xray <path> / XRAY_BINARY, or run through Docker: docker compose run --rm client-test ...',
+    );
+  }
+  return (result.stdout || result.stderr).split(/\r?\n/)[0].trim();
+}
+
+function printResults(results) {
+  const labels = results.map((result) => describeKey(result.key));
+  const width = Math.max(...labels.map((label) => label.length), 4);
+  results.forEach((result, index) => {
+    const verdict = result.ok ? 'PASS' : 'FAIL';
+    const status = result.status === null ? '-' : `HTTP ${result.status}`;
+    const time = result.ms === null ? '-' : `${result.ms} ms`;
+    const error = result.error ? `  ${result.error}` : '';
+    console.log(`  ${verdict}  ${labels[index].padEnd(width)}  ${status.padEnd(9)}  ${time.padStart(8)}${error}`);
+  });
+}
+
+async function main() {
+  const options = parseOptions();
+  if (options.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  const gateway = options.gateway.replace(/\/+$/, '');
+  const cookie = await authenticate(gateway, options);
+  const connections = await listSubscriptions(gateway, cookie);
+  if (options.list) {
+    for (const connection of connections) console.log(describeConnection(connection));
+    return 0;
+  }
+  const subscription = await selectSubscription(connections, options.subscription, Boolean(process.stdin.isTTY));
+  const version = xrayVersion(options.xray);
+  const { configs = {}, profiles = [] } = await apiJson(
+    gateway,
+    `/api/connections/${encodeURIComponent(subscription.id)}/profiles`,
+    cookie,
+  );
+  const keys = combinationKeys(profiles);
+  if (!keys.length) throw new Error('The gateway returned no connection combinations for this subscription');
+  console.log(`Gateway:      ${gateway}`);
+  console.log(`Subscription: ${subscription.name} (${subscription.id})`);
+  console.log(`Target:       ${options.target}`);
+  console.log(`Client:       ${version}`);
+  console.log(`Combinations: ${keys.length}\n`);
+  const workDir = await mkdtemp(join(tmpdir(), 'v2ray-client-test-'));
+  try {
+    const results = await runPool(keys, options.concurrency, (key, index) =>
+      testCombination({
+        key,
+        config: configs[key],
+        port: options.basePort + index,
+        options,
+        workDir,
+      }),
+    );
+    printResults(results);
+    const passed = results.filter((result) => result.ok).length;
+    console.log(`\n${passed}/${results.length} combinations passed.`);
+    if (options.report) {
+      await writeFile(
+        options.report,
+        `${JSON.stringify(
+          {
+            testedAt: new Date().toISOString(),
+            gateway,
+            subscription: { id: subscription.id, name: subscription.name },
+            target: options.target,
+            client: version,
+            passed,
+            total: results.length,
+            results: results.map((result) => ({ ...result, label: describeKey(result.key) })),
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      console.log(`Report written to ${options.report}`);
+    }
+    return passed === results.length ? 0 : 1;
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error) => {
+    console.error(`Error: ${error.message}`);
+    process.exitCode = 2;
+  },
+);
