@@ -1,3 +1,4 @@
+import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { runSubscriptionTest } from './test-subscription.mjs';
@@ -67,7 +68,17 @@ export function createTestServer(run = runSubscriptionTest) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createTestServer().listen(53240, '127.0.0.1', () => {
-    console.log('Subscription tester listening on 127.0.0.1:53240');
-  });
+  const server = createTestServer();
+  const socket = process.env.SUBSCRIPTION_TEST_SOCKET;
+  if (socket) {
+    // A container restart can leave the previous socket in the shared volume.
+    if (lstatSync(socket, { throwIfNoEntry: false })?.isSocket()) unlinkSync(socket);
+    server.listen({ path: socket, writableAll: true }, () => {
+      console.log(`Subscription tester listening on ${socket}`);
+    });
+  } else {
+    server.listen(53240, '127.0.0.1', () => {
+      console.log('Subscription tester listening on 127.0.0.1:53240');
+    });
+  }
 }

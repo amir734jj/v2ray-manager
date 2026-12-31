@@ -20,12 +20,14 @@ services:
       - GATEWAY_TUNNEL_DIAGNOSTICS=${GATEWAY_TUNNEL_DIAGNOSTICS:-false}
       - BUN_CONFIG_MAX_HTTP_REQUESTS=1024
       - GATEWAY_METRICS_PATH=/data/metrics
+      - SUBSCRIPTION_TEST_SOCKET=/run/subscription-tester/test.sock
       - V2RAY_HOST=${V2RAY_HOST:-ws.hesamian.com}
       - V2RAY_GRPC_HOST=${V2RAY_GRPC_HOST:-grpc.hesamian.com}
       - V2RAY_HTTPUPGRADE_HOST=${V2RAY_HTTPUPGRADE_HOST-http-upgrade.hesamian.com}
       - V2RAY_XHTTP_HOST=${V2RAY_XHTTP_HOST:-xhttp.hesamian.com}
     volumes:
       - gateway-metrics:/data/metrics
+      - subscription-tester-socket:/run/subscription-tester:ro
     depends_on:
       v2ray:
         condition: service_healthy
@@ -98,10 +100,13 @@ services:
       context: .
       dockerfile: client-test/Dockerfile
     restart: always
-    network_mode: "service:gateway"
     entrypoint: ["node", "/app/server.mjs"]
     environment:
+      - SUBSCRIPTION_TEST_SOCKET=/run/subscription-tester/test.sock
       - TEST_TARGET=${TEST_TARGET:-https://www.gstatic.com/generate_204}
+    volumes:
+      - subscription-tester-socket:/run/subscription-tester
 
 volumes:
   gateway-metrics:
+  subscription-tester-socket:

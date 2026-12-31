@@ -3,9 +3,11 @@ import type { SubscriptionTestJob, SubscriptionTestReport } from '../shared';
 import type { ConnectionService } from '../types';
 
 async function runSubscriptionTest(profiles: Awaited<ReturnType<ConnectionService['profiles']>>) {
+  const socket = process.env.SUBSCRIPTION_TEST_SOCKET;
   let response: Response;
   try {
-    response = await fetch('http://127.0.0.1:53240/test', {
+    response = await fetch(socket ? 'http://localhost/test' : 'http://127.0.0.1:53240/test', {
+      ...(socket ? { unix: socket } : {}),
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ configs: profiles.configs, profiles: profiles.profiles.map(({ key }) => ({ key })) }),
