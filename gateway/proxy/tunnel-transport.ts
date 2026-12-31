@@ -16,6 +16,11 @@ import type {
   TunnelSocketsMap,
 } from './index.ts';
 
+// Node's default HTTP/2 flow-control windows are 64 KiB per stream and per connection, which caps a
+// tunnel at window / RTT (≈2 MB/s at 100 ms RTT). Both windows must be raised; either alone has no effect.
+export const HTTP2_WINDOW_BYTES = 8 * 1024 * 1024;
+export const HTTP2_SESSION_MEMORY_MB = 64;
+
 const statusLines: Record<number, string> = {
   403: '403 Forbidden',
   404: '404 Not Found',

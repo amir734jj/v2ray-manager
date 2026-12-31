@@ -25,6 +25,8 @@ import {
   TransportGatewayOptions,
   TunnelAttempt,
   TunnelClient,
+  HTTP2_WINDOW_BYTES,
+  HTTP2_SESSION_MEMORY_MB,
 } from './index.ts';
 
 const sessionIdPattern = new RegExp(`^${UUID_SOURCE}$`);
@@ -66,10 +68,14 @@ export function createXhttpGateway({
   traffic,
   measurements,
 }: TransportGatewayOptions) {
-  const server = createServer();
+  const server = createServer({
+    settings: { initialWindowSize: HTTP2_WINDOW_BYTES },
+    maxSessionMemory: HTTP2_SESSION_MEMORY_MB,
+  });
   const sessions = new Set<ServerHttp2Session>();
   const split = createXhttpSessions(respond);
   server.on('session', (session) => {
+    session.setLocalWindowSize(HTTP2_WINDOW_BYTES);
     sessions.add(session);
     session.once('close', () => sessions.delete(session));
     session.on('error', (error) => logger.warn({ errorCode: errorCode(error) }, 'Gateway XHTTP session error'));

@@ -25,6 +25,8 @@ import {
   TransportGatewayOptions,
   TunnelAttempt,
   TunnelClient,
+  HTTP2_WINDOW_BYTES,
+  HTTP2_SESSION_MEMORY_MB,
 } from './index.ts';
 
 const tunnelPath = new RegExp(`^/([a-z]+)-(${UUID_SOURCE})/Tun$`);
@@ -69,9 +71,13 @@ export function createGrpcGateway({
   traffic,
   measurements,
 }: TransportGatewayOptions) {
-  const server = createServer();
+  const server = createServer({
+    settings: { initialWindowSize: HTTP2_WINDOW_BYTES },
+    maxSessionMemory: HTTP2_SESSION_MEMORY_MB,
+  });
   const sessions = new Set<ServerHttp2Session>();
   server.on('session', (session) => {
+    session.setLocalWindowSize(HTTP2_WINDOW_BYTES);
     sessions.add(session);
     session.once('close', () => sessions.delete(session));
     session.on('error', (error) => logger.warn({ errorCode: errorCode(error) }, 'Gateway gRPC session error'));
@@ -150,8 +156,15 @@ export function createGrpcGateway({
       connection = active;
 
       const port = parsePort(tunnel.upstreamPort ?? upstreamPorts[tunnel.protocol], 'gRPC upstream port');
-      upstreamSession = connect(`http://${upstreamHost}:${port}`);
-      upstreamSession.on('error', fail);
+      const session = connect(`http://${upstreamHost}:${port}`, {
+        settings: { initialWindowSize: HTTP2_WINDOW_BYTES },
+        maxSessionMemory: HTTP2_SESSION_MEMORY_MB,
+      });
+      upstreamSession = session;
+      session.once('connect', () => {
+        if (!session.destroyed) session.setLocalWindowSize(HTTP2_WINDOW_BYTES);
+      });
+      session.on('error', fail);
       const upstreamStream = upstreamSession.request({
         ':method': 'POST',
         ':path': `/${tunnel.protocol}/Tun`,
