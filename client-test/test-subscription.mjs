@@ -4,6 +4,7 @@
 // SOCKS inbound, and is checked by fetching a test URL through it.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -269,10 +270,14 @@ function requestThroughProxy(port, target, timeoutSeconds, bodyFile) {
 
 async function stopProcess(child) {
   if (child.exitCode !== null || child.signalCode !== null || child.spawnError) return;
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const exited = once(child, 'exit').then(() => true);
   child.kill();
-  await Promise.race([exited, delay(3000, undefined, { ref: false })]);
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  if (await Promise.race([exited, delay(3000, false, { ref: false })])) return;
+
+  child.kill('SIGKILL');
+  if (!(await Promise.race([exited, delay(3000, false, { ref: false })]))) {
+    throw new Error(`Could not confirm Xray test process ${child.pid} exited`);
+  }
 }
 
 async function testCombination({ key, config, port, options, workDir }) {
