@@ -9,9 +9,7 @@ import './fonts.css';
 import './styles.css';
 import { api, errorMessage, RealtimeContext } from '.';
 import { Navbar } from './components';
-import {
-  BlockedIps, Destinations, Login, Register, Status, Subscriptions, Users,
-} from './pages';
+import { BlockedIps, Destinations, Login, Register, Status, Subscriptions, Users } from './pages';
 
 function Protected({ user, children }) {
   useEffect(() => {
@@ -32,13 +30,14 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [pathname, setPathname] = useState(location.pathname);
+  const [pathname, setPathname] = useState(window.location.pathname);
   const [socket, setSocket] = useState(null);
   const currentUser = useRef(null);
+  const userId = user?.id;
 
   useEffect(() => {
     let active = true;
-    const interceptor = api.interceptors.response.use(undefined, failure => {
+    const interceptor = api.interceptors.response.use(undefined, (failure) => {
       if (failure.response?.status === 401 && currentUser.current) {
         currentUser.current = null;
         setUser(null);
@@ -48,16 +47,20 @@ function App() {
       }
       return Promise.reject(failure);
     });
-    api.get('/api/auth/me').then(({ data }) => {
-      if (active) {
-        currentUser.current = data.user;
-        setUser(data.user);
-      }
-    }).catch(failure => {
-      if (active && failure.response?.status !== 401) setError(errorMessage(failure));
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+    api
+      .get('/api/auth/me')
+      .then(({ data }) => {
+        if (active) {
+          currentUser.current = data.user;
+          setUser(data.user);
+        }
+      })
+      .catch((failure) => {
+        if (active && failure.response?.status !== 401) setError(errorMessage(failure));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
       api.interceptors.response.eject(interceptor);
@@ -65,9 +68,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setSocket(null);
-      return;
+      return undefined;
     }
     const connection = io({ transports: ['websocket'], autoConnect: false });
     let retry;
@@ -86,7 +89,9 @@ function App() {
         retry = setTimeout(() => connection.connect(), 5000);
       }
     }
-    function connected() { clearTimeout(retry); }
+    function connected() {
+      clearTimeout(retry);
+    }
     connection.on('session-expired', expire);
     connection.on('connect_error', connectionError);
     connection.on('connect', connected);
@@ -99,7 +104,7 @@ function App() {
       clearTimeout(retry);
       connection.disconnect();
     };
-  }, [user?.id]);
+  }, [userId]);
 
   function login(account) {
     currentUser.current = account;
@@ -110,9 +115,11 @@ function App() {
   }
 
   function registered(account) {
-    setNotice(account.active
-      ? 'Administrator account created. You can now log in.'
-      : 'Account created. An administrator must activate it before you can log in.');
+    setNotice(
+      account.active
+        ? 'Administrator account created. You can now log in.'
+        : 'Account created. An administrator must activate it before you can log in.',
+    );
     setError('');
     route('/login', true);
   }
@@ -130,26 +137,56 @@ function App() {
     }
   }
 
-  if (loading) return <main class="container py-5"><p role="status">Loading...</p></main>;
-  return <>
-    <Navbar user={user} pathname={pathname} onLogout={logout} />
-    <main class="container pb-5">
-      {error && <div class="alert alert-danger" role="alert">{error}</div>}
-      <RealtimeContext.Provider value={socket}>
-        <Router onChange={({ url }) => setPathname(url.split('?')[0])}>
-          <Protected path="/" user={user}><Status user={user} /></Protected>
-          <Protected path="/status" user={user}><Status user={user} /></Protected>
-          <Protected path="/blocked-ips" user={user}><BlockedIps user={user} /></Protected>
-          <Protected path="/users" user={user}><Users user={user} /></Protected>
-          <Protected path="/subscriptions" user={user}><Subscriptions user={user} /></Protected>
-          <Protected path="/destinations" user={user}><Destinations user={user} /></Protected>
-          <PublicOnly path="/login" user={user}><Login onLogin={login} notice={notice} /></PublicOnly>
-          <PublicOnly path="/register" user={user}><Register onRegistered={registered} /></PublicOnly>
-          <section default><h1>Page not found</h1><Link href="/">Go to status</Link></section>
-        </Router>
-      </RealtimeContext.Provider>
-    </main>
-  </>;
+  if (loading)
+    return (
+      <main class="container py-5">
+        <p role="status">Loading...</p>
+      </main>
+    );
+  return (
+    <>
+      <Navbar user={user} pathname={pathname} onLogout={logout} />
+      <main class="container pb-5">
+        {error && (
+          <div class="alert alert-danger" role="alert">
+            {error}
+          </div>
+        )}
+        <RealtimeContext.Provider value={socket}>
+          <Router onChange={({ url }) => setPathname(url.split('?')[0])}>
+            <Protected path="/" user={user}>
+              <Status user={user} />
+            </Protected>
+            <Protected path="/status" user={user}>
+              <Status user={user} />
+            </Protected>
+            <Protected path="/blocked-ips" user={user}>
+              <BlockedIps user={user} />
+            </Protected>
+            <Protected path="/users" user={user}>
+              <Users user={user} />
+            </Protected>
+            <Protected path="/subscriptions" user={user}>
+              <Subscriptions user={user} />
+            </Protected>
+            <Protected path="/destinations" user={user}>
+              <Destinations user={user} />
+            </Protected>
+            <PublicOnly path="/login" user={user}>
+              <Login onLogin={login} notice={notice} />
+            </PublicOnly>
+            <PublicOnly path="/register" user={user}>
+              <Register onRegistered={registered} />
+            </PublicOnly>
+            <section default>
+              <h1>Page not found</h1>
+              <Link href="/">Go to status</Link>
+            </section>
+          </Router>
+        </RealtimeContext.Provider>
+      </main>
+    </>
+  );
 }
 
 render(<App />, document.getElementById('app'));

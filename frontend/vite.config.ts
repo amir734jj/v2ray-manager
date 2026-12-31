@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { readGatewayPort } from '../gateway/config';
+import { readGatewayPort } from '@v2ray-manager/gateway/config/config';
 
 const gateway = `http://127.0.0.1:${readGatewayPort('GATEWAY_PORT')}`;
 
@@ -20,9 +20,8 @@ export default defineConfig({
         fileURLToPath(new URL('./access-notice.css', import.meta.url)),
       ],
       output: {
-        assetFileNames: asset => asset.names.includes('access-notice.css')
-          ? 'assets/access-notice.css'
-          : 'assets/[name]-[hash][extname]',
+        assetFileNames: (asset) =>
+          asset.names.includes('access-notice.css') ? 'assets/access-notice.css' : 'assets/[name]-[hash][extname]',
       },
     },
   },

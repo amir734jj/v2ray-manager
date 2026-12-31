@@ -13,7 +13,7 @@ function parseDetails(body) {
   if (!body || body.success !== true) {
     throw new Error(`IP lookup rejected: ${lodash.isString(body?.message) ? body.message : 'invalid response'}`);
   }
-  const text = value => {
+  const text = (value) => {
     if (lodash.isNil(value) || value === '') return null;
     if (!lodash.isString(value) || value.length > 256) throw new Error('Invalid IP lookup text field');
     return value;
@@ -28,11 +28,17 @@ function parseDetails(body) {
     throw new Error('Invalid IP lookup ASN');
   }
   return {
-    country: text(body.country), countryCode: text(body.country_code),
-    region: text(body.region), city: text(body.city), postal: text(body.postal),
-    latitude: coordinate(body.latitude, 90), longitude: coordinate(body.longitude, 180),
-    isp: text(body.connection?.isp), organization: text(body.connection?.org),
-    asn: asn ?? null, timezone: text(body.timezone?.id),
+    country: text(body.country),
+    countryCode: text(body.country_code),
+    region: text(body.region),
+    city: text(body.city),
+    postal: text(body.postal),
+    latitude: coordinate(body.latitude, 90),
+    longitude: coordinate(body.longitude, 180),
+    isp: text(body.connection?.isp),
+    organization: text(body.connection?.org),
+    asn: asn ?? null,
+    timezone: text(body.timezone?.id),
   };
 }
 
@@ -42,7 +48,7 @@ export function createIpDetails({ logger, onChange, fetch: fetchIp = globalThis.
   let retryAfter = 0;
 
   async function load(ip, _staleValue, { options }) {
-    pending++;
+    pending += 1;
     try {
       const response = await fetchIp(`https://ipwho.is/${encodeURIComponent(ip)}`, {
         signal: AbortSignal.timeout(5000),
@@ -62,7 +68,7 @@ export function createIpDetails({ logger, onChange, fetch: fetchIp = globalThis.
       options.ttl = Math.max(RETRY_DELAY, retryAfter - now());
       return { status: 'unavailable' };
     } finally {
-      pending--;
+      pending -= 1;
       onChange();
     }
   }
@@ -78,7 +84,7 @@ export function createIpDetails({ logger, onChange, fetch: fetchIp = globalThis.
       if (existing) return existing;
       if (retryAfter > now()) return { status: 'rate-limited' };
       if (pending >= MAX_PENDING) return { status: 'loading' };
-      void cache.fetch(ip).catch(error => {
+      void cache.fetch(ip).catch((error) => {
         logger.warn({ ip, err: error }, 'IP details cache fetch failed');
       });
       return { status: 'loading' };

@@ -6,9 +6,15 @@ export function createGatewayHandler({ app, routes, blocklist, tunnels, logger, 
     const path = new URL(request.url, 'http://localhost').pathname;
     const subscriptionNotice = /^\/subscriptions\/([^/]+)\/status$/.exec(path);
     if (path === '/blocked' || subscriptionNotice) {
-      return serveAccessNotice(request, response, {
-        blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders, subscriptionToken: subscriptionNotice?.[1],
+      serveAccessNotice(request, response, {
+        blocklist,
+        tunnels,
+        logger,
+        trustProxy,
+        trustCloudflareHeaders,
+        subscriptionToken: subscriptionNotice?.[1],
       });
+      return;
     }
     if (path === '/healthz') {
       response.writeHead(200, { 'content-type': 'text/plain' });

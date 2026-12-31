@@ -10,12 +10,18 @@ import { createResourceSamples } from './resource-samples.ts';
 import { createDestinationClassifier, formatConnectionSnapshot } from '../../background';
 import { BACKGROUND_WORKER_MESSAGE as EVENT } from './background-worker-messages.ts';
 import type {
-  BackgroundWorkerApi, BackgroundWorkerEvent, InitialState, SerializedError, WorkerResult,
+  BackgroundWorkerApi,
+  BackgroundWorkerEvent,
+  InitialState,
+  SerializedError,
+  WorkerResult,
 } from './background-worker-api.ts';
 
 const MAX_PENDING = 60;
 const database = new Sequelize({
-  dialect: 'sqlite', storage: join(workerData.path, 'metrics.sqlite'), logging: false,
+  dialect: 'sqlite',
+  storage: join(workerData.path, 'metrics.sqlite'),
+  logging: false,
   retry: { match: [/SQLITE_BUSY/], max: 5 },
 });
 let usage;
@@ -31,23 +37,36 @@ let overflow = false;
 const pending = [];
 
 function failure(error): SerializedError {
-  return { name: error.name, message: error.message, stack: error.stack, status: error.status, code: error.code };
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    status: error.status,
+    code: error.code,
+  };
 }
 
 function canCoalesce(previous, next) {
   const nextIds = new Set(next.ids);
-  if (Date.parse(next.sample.sampledAt) < Date.parse(previous.sample.sampledAt)
-    || trafficBucketStart(Date.parse(previous.sample.sampledAt)) !== trafficBucketStart(Date.parse(next.sample.sampledAt))
-    || previous.sample.uptimeSeconds > next.sample.uptimeSeconds
-    || previous.sample.bootWindow.min > next.sample.bootWindow.max || previous.sample.bootWindow.max < next.sample.bootWindow.min
-    || previous.ids.length !== next.ids.length || previous.ids.some(id => !nextIds.has(id))) return false;
+  if (
+    Date.parse(next.sample.sampledAt) < Date.parse(previous.sample.sampledAt) ||
+    trafficBucketStart(Date.parse(previous.sample.sampledAt)) !==
+      trafficBucketStart(Date.parse(next.sample.sampledAt)) ||
+    previous.sample.uptimeSeconds > next.sample.uptimeSeconds ||
+    previous.sample.bootWindow.min > next.sample.bootWindow.max ||
+    previous.sample.bootWindow.max < next.sample.bootWindow.min ||
+    previous.ids.length !== next.ids.length ||
+    previous.ids.some((id) => !nextIds.has(id))
+  )
+    return false;
   const old = new Map(previous.counters);
   const current = new Map(next.counters);
   for (const [id, values] of old) {
     const latest = current.get(id);
     if (!latest) return false;
     for (const field of ['uploadBytes', 'downloadBytes']) {
-      if (values[field] !== undefined && (latest[field] === undefined || BigInt(latest[field]) < BigInt(values[field]))) return false;
+      if (values[field] !== undefined && (latest[field] === undefined || BigInt(latest[field]) < BigInt(values[field])))
+        return false;
     }
   }
   return true;
@@ -67,7 +86,7 @@ async function reply<T>(operation: () => T | Promise<T>): Promise<WorkerResult<T
 }
 
 function enqueueRequest<T>(operation: () => T | Promise<T>): Promise<WorkerResult<T>> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     pending.push({ kind: 'request', operation, resolve });
     drain();
   });
@@ -79,14 +98,18 @@ function enqueueSample(item) {
     pending[pending.length - 1] = item;
     return;
   }
-  if (pending.filter(entry => entry.kind === 'sample').length >= MAX_PENDING) {
-    const oldest = pending.findIndex(entry => entry.kind === 'sample');
+  if (pending.filter((entry) => entry.kind === 'sample').length >= MAX_PENDING) {
+    const oldest = pending.findIndex((entry) => entry.kind === 'sample');
     pending.splice(oldest, 1);
     if (!overflow) {
       overflow = true;
-      emit({ type: EVENT.FAILURE, overflow: true, error: failure(new Error('Traffic history writer queue is full; an older sample was dropped.')) });
+      emit({
+        type: EVENT.FAILURE,
+        overflow: true,
+        error: failure(new Error('Traffic history writer queue is full; an older sample was dropped.')),
+      });
     }
-  } else if (overflow && pending.filter(entry => entry.kind === 'sample').length < MAX_PENDING / 2) {
+  } else if (overflow && pending.filter((entry) => entry.kind === 'sample').length < MAX_PENDING / 2) {
     overflow = false;
   }
   pending.push(item);
@@ -144,35 +167,45 @@ const api: BackgroundWorkerApi = {
     eventCallback = callback;
   },
   enqueue(sample, counters, ids) {
-    enqueueSample({ kind: 'sample', sample, counters, ids });
+    enqueueSample({
+      kind: 'sample',
+      sample,
+      counters,
+      ids,
+    });
   },
-  record: (sample, counters, ids, resetId) => enqueueRequest(() => usage.record(sample, new Map(counters), ids, resetId)),
-  removeTraffic: id => enqueueRequest(() => usage.remove(id)),
+  record: (sample, counters, ids, resetId) =>
+    enqueueRequest(() => usage.record(sample, new Map(counters), ids, resetId)),
+  removeTraffic: (id) => enqueueRequest(() => usage.remove(id)),
   history: (ids, range, options) => reply(() => usage.history(ids, range, options)),
-  recordResourceSample: sample => enqueueRequest(() => resourceSamples.record(sample)),
-  readResourceHistory: range => reply(() => resourceSamples.read(range)),
-  recordActivity: observations => enqueueRequest(async () => {
-    await activity.record(observations);
-    return activity.entries();
-  }),
-  removeActivity: entryId => enqueueRequest(async () => {
-    await activity.remove(entryId);
-    return activity.entries();
-  }),
+  recordResourceSample: (sample) => enqueueRequest(() => resourceSamples.record(sample)),
+  readResourceHistory: (range) => reply(() => resourceSamples.read(range)),
+  recordActivity: (observations) =>
+    enqueueRequest(async () => {
+      await activity.record(observations);
+      return activity.entries();
+    }),
+  removeActivity: (entryId) =>
+    enqueueRequest(async () => {
+      await activity.remove(entryId);
+      return activity.entries();
+    }),
   recordDestinations: (observations, ids) => enqueueRequest(() => destinations.record(observations, ids)),
-  listDestinations: ids => reply(() => destinations.listMany(ids)),
-  searchDestinations: options => reply(() => destinations.search(options)),
-  removeDestinations: subscriptionId => enqueueRequest(() => destinations.remove(subscriptionId)),
-  setDestinationsRetention: hours => enqueueRequest(async () => {
-    await destinations.setRetentionHours(hours);
-    return destinations.getRetentionHours();
-  }),
+  listDestinations: (ids) => reply(() => destinations.listMany(ids)),
+  searchDestinations: (options) => reply(() => destinations.search(options)),
+  removeDestinations: (subscriptionId) => enqueueRequest(() => destinations.remove(subscriptionId)),
+  setDestinationsRetention: (hours) =>
+    enqueueRequest(async () => {
+      await destinations.setRetentionHours(hours);
+      return destinations.getRetentionHours();
+    }),
   summarize: (groups, retentionHours) => reply(() => classifier.summarize(groups, retentionHours)),
-  formatConnectionSnapshot: snapshot => reply(() => formatConnectionSnapshot(snapshot)),
-  close: () => enqueueRequest(async () => {
-    closing = true;
-    await database.close();
-  }),
+  formatConnectionSnapshot: (snapshot) => reply(() => formatConnectionSnapshot(snapshot)),
+  close: () =>
+    enqueueRequest(async () => {
+      closing = true;
+      await database.close();
+    }),
 };
 
 Comlink.expose(api, nodeEndpoint(parentPort));

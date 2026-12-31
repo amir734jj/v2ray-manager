@@ -36,19 +36,10 @@ You need Node.js, Bun and PostgreSQL.
 
 ```bash
 npm ci
+npm run lint
 npm run build
 # Set DATABASE_URL, V2RAY_HOST, V2RAY_API_ADDRESS and GATEWAY_SECURE_COOKIES=false.
 bun --smol gateway/server.ts
 ```
 
 Run `npm run dev` in another terminal for the frontend dev server.
-
-## Offline profiles
-
-```bash
-npm run rotate -- <public-hostname>
-npm run rotate -- <public-hostname> --uuid <uuid>
-```
-
-These are standalone client profiles. Managed subscriptions are reset from the
-dashboard.

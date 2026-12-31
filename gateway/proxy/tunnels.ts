@@ -6,7 +6,16 @@ import { checkTunnelIp, trackTunnelSocket } from './sockets.ts';
 import { createTunnelDiagnostics } from './diagnostics.ts';
 
 export function createTunnelHandler({
-  tunnels, routes, blocklist, logger, sockets, tunnelSockets, wsConnections, proxy, trustCloudflareHeaders = 'auto', trustProxy,
+  tunnels,
+  routes,
+  blocklist,
+  logger,
+  sockets,
+  tunnelSockets,
+  wsConnections,
+  proxy,
+  trustCloudflareHeaders = 'auto',
+  trustProxy,
   diagnostics = createTunnelDiagnostics({ logger }),
 }) {
   function clientMetadata(request) {
@@ -44,13 +53,25 @@ export function createTunnelHandler({
       target = endpoint.href;
     }
     const metadata = diagnostics.enabled ? attempt : clientMetadata(request);
-    Object.assign(attempt, { ...metadata, connectionId: attempt.connectionId ?? randomUUID(), protocol: tunnel.protocol });
+    Object.assign(attempt, {
+      ...metadata,
+      connectionId: attempt.connectionId ?? randomUUID(),
+      protocol: tunnel.protocol,
+    });
     try {
       checkTunnelIp(tunnel, metadata, tunnelSockets, blocklist);
     } catch (error) {
       if (!error.reason) throw error;
       const details = { activeIpCount: error.activeIpCount, maxConcurrentIps: error.maxConcurrentIps };
-      logger.warn({ tunnelId: tunnel.id, protocol: tunnel.protocol, ...metadata, ...details }, error.message);
+      logger.warn(
+        {
+          tunnelId: tunnel.id,
+          protocol: tunnel.protocol,
+          ...metadata,
+          ...details,
+        },
+        error.message,
+      );
       diagnostics.rejected(attempt, error.status, error.reason, details);
       const body = error.reason === 'ip_blocked' ? 'Blocked\n' : '';
       const status = error.status === 429 ? '429 Too Many Requests' : '403 Forbidden';
@@ -85,7 +106,8 @@ export function createTunnelHandler({
     } catch (error) {
       logger.error({ err: error }, 'Tunnel authorization failed');
       diagnostics.rejected(attempt, 503, 'authorization_or_proxy_failure', { errorCode: error.code ?? null });
-      if (!socket.destroyed) socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      if (!socket.destroyed)
+        socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     }
   };
 }

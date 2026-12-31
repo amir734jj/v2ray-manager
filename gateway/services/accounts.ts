@@ -8,8 +8,13 @@ const scrypt = promisify(deriveKey);
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const legacyKeyOptions = { N: 32768, maxmem: 64 * 1024 * 1024 };
 const legacyHashPattern = /^[a-f0-9]{32}:[a-f0-9]{128}$/;
-const argonOptions = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 };
-const digest = token => createHash('sha256').update(token).digest('hex');
+const argonOptions = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+};
+const digest = (token) => createHash('sha256').update(token).digest('hex');
 
 export function credentials(body) {
   const username = typeof body?.username === 'string' ? body.username.trim().toLowerCase() : '';

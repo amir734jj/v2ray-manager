@@ -3,9 +3,7 @@ import createError from 'http-errors';
 import { Passport } from 'passport';
 import { Strategy as CustomStrategy } from 'passport-custom';
 import { Strategy as LocalStrategy } from 'passport-local';
-import {
-  authenticateSession, verifyAccount,
-} from './accounts.ts';
+import { authenticateSession, verifyAccount } from './accounts.ts';
 
 export function isSameOrigin(headers) {
   let origin;
@@ -27,23 +25,35 @@ export function sameOrigin(request, _response, next) {
 
 export function getSessionToken(request, secureCookies) {
   const cookieName = secureCookies ? '__Host-gateway_session' : 'gateway_session';
-  return parseCookie(request.headers.cookie ?? '', { decode: value => value })[cookieName];
+  return parseCookie(request.headers.cookie ?? '', { decode: (value) => value })[cookieName];
 }
 
 export function createAuth({ accounts, secureCookies = true }) {
   if (!accounts) throw new Error('Account storage is required');
   const passport = new Passport();
-  const token = request => getSessionToken(request, secureCookies);
-  passport.use('local', new LocalStrategy((username, password, done) => {
-    verifyAccount(accounts, { username, password }).then(user => done(null, user), done);
-  }));
-  passport.use('gateway-session', new CustomStrategy((request, done) => {
-    authenticateSession(accounts, token(request)).then(user => done(null, user || false), done);
-  }));
+  const token = (request) => getSessionToken(request, secureCookies);
+  passport.use(
+    'local',
+    new LocalStrategy((username, password, done) => {
+      verifyAccount(accounts, { username, password }).then((user) => done(null, user), done);
+    }),
+  );
+  passport.use(
+    'gateway-session',
+    new CustomStrategy((request, done) => {
+      authenticateSession(accounts, token(request)).then((user) => done(null, user || false), done);
+    }),
+  );
   function requireUser(request, response, next) {
     passport.authenticate('gateway-session', { session: false }, (error, user) => {
-      if (error) return next(error);
-      if (!user) return response.status(401).json({ error: 'Please log in with an active account' });
+      if (error) {
+        next(error);
+        return;
+      }
+      if (!user) {
+        response.status(401).json({ error: 'Please log in with an active account' });
+        return;
+      }
       request.user = user;
       next();
     })(request, response, next);
@@ -55,5 +65,10 @@ export function createAuth({ accounts, secureCookies = true }) {
     }
     next();
   }
-  return { passport, initialize: passport.initialize(), requireUser, requireAdmin };
+  return {
+    passport,
+    initialize: passport.initialize(),
+    requireUser,
+    requireAdmin,
+  };
 }

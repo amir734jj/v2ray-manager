@@ -82,7 +82,12 @@ message StatCounter {
 }
 message QueryStatsResponse { repeated StatCounter stat = 1; }
 message SysStatsRequest {}
-message SysStatsResponse { uint32 uptime = 10; }
+// Wire fields from V2Fly's SysStatsResponse (Go runtime MemStats).
+message SysStatsResponse {
+  uint64 alloc = 3; // Alloc: Go heap in use
+  uint64 sys = 5;   // Sys: memory obtained from the OS
+  uint32 uptime = 10;
+}
 
 // LoggerService uses its own package and a server-streaming RPC.
 message FollowLogRequest {}

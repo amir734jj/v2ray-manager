@@ -4,11 +4,20 @@ import { readGatewayPort } from './config';
 import { createDatabase, createResourceHistory } from './database';
 import { createGatewayProxy } from './proxy';
 import {
-  createGatewayLogger, startResourceRecording, stopResourceRecording,
-  attachRealtime, createIpDetails, gatewayEvents, createConnectionService,
-  createV2rayApi, tunnelActivitySnapshot, registerTransport, createDestinationSummary, discoverTrustedProxies,
+  createGatewayLogger,
+  startResourceRecording,
+  stopResourceRecording,
+  attachRealtime,
+  createIpDetails,
+  gatewayEvents,
+  createConnectionService,
+  createV2rayApi,
+  tunnelActivitySnapshot,
+  registerTransport,
+  createDestinationSummary,
+  discoverTrustedProxies,
+  protocolPorts,
 } from './services';
-import { protocolPorts } from '@v2ray-manager/generator';
 
 const logger = createGatewayLogger();
 const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit('status') });
@@ -49,7 +58,12 @@ const tunnelDiagnostics = process.env.GATEWAY_TUNNEL_DIAGNOSTICS ?? 'false';
 if (!['true', 'false'].includes(tunnelDiagnostics)) {
   throw new Error('GATEWAY_TUNNEL_DIAGNOSTICS must be true or false');
 }
-const { blocklist: storedBlocklist, accounts, connections, close: closeDatabase } = await createDatabase(process.env.DATABASE_URL);
+const {
+  blocklist: storedBlocklist,
+  accounts,
+  connections,
+  close: closeDatabase,
+} = await createDatabase(process.env.DATABASE_URL);
 let resourceHistory;
 try {
   resourceHistory = await createResourceHistory(process.env.GATEWAY_METRICS_PATH ?? './data/resource-history');
@@ -63,7 +77,6 @@ let shuttingDown = false;
 let gatewayProxy;
 let proxyDiscovery;
 let tunnels;
-let server;
 let grpcServer;
 let httpUpgradeServer;
 let xhttpServer;
@@ -119,11 +132,16 @@ const app = createGatewayApp({
   blocklist: gatewayProxy.blocklist,
   diagnostics: gatewayProxy.diagnosticsSnapshot,
 });
-server = createServer(gatewayProxy.createHandler(app, { tunnels }));
+const server = createServer(gatewayProxy.createHandler(app, { tunnels }));
 gatewayProxy.attach(server, { tunnels });
 
 attachRealtime(server, {
-  accounts, tunnels, blocklist: storedBlocklist, secureCookies: secureCookies === 'true', logger, ipDetails,
+  accounts,
+  tunnels,
+  blocklist: storedBlocklist,
+  secureCookies: secureCookies === 'true',
+  logger,
+  ipDetails,
   diagnostics: gatewayProxy.diagnosticsSnapshot,
 });
 
@@ -145,7 +163,10 @@ if (httpUpgradeHost) {
   httpUpgradeServer = gatewayProxy.createHttpUpgradeServer({ tunnels });
   httpUpgradeServer.on('error', serverError);
   httpUpgradeServer.listen(httpUpgradePort, '0.0.0.0', () => {
-    logger.info({ transport: 'httpupgrade', port: httpUpgradePort }, `HTTPUpgrade gateway listening on port ${httpUpgradePort}`);
+    logger.info(
+      { transport: 'httpupgrade', port: httpUpgradePort },
+      `HTTPUpgrade gateway listening on port ${httpUpgradePort}`,
+    );
   });
 }
 if (xhttpHost) {
@@ -166,14 +187,20 @@ async function shutdown() {
   shuttingDown = true;
   proxyDiscovery?.close();
   gatewayProxy?.stop();
-  await Promise.all([server, grpcServer, httpUpgradeServer, xhttpServer].filter(Boolean).map(listener =>
-    new Promise(resolve => listener.close(error => {
-      if (error) {
-        logger.error({ err: error }, 'Gateway shutdown error');
-        process.exitCode = 1;
-      }
-      resolve();
-    }))));
+  await Promise.all(
+    [server, grpcServer, httpUpgradeServer, xhttpServer].filter(Boolean).map(
+      (listener) =>
+        new Promise((resolve) => {
+          listener.close((error) => {
+            if (error) {
+              logger.error({ err: error }, 'Gateway shutdown error');
+              process.exitCode = 1;
+            }
+            resolve();
+          });
+        }),
+    ),
+  );
   gatewayProxy?.close();
   await stopResourceRecording();
   try {

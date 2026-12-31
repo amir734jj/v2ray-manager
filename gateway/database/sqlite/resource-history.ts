@@ -7,9 +7,9 @@ export async function createResourceHistory(path) {
     subscriptionActivity: worker.subscriptionActivity,
     destinations: worker.destinations,
     classify: worker.classify,
-    record: sample => worker.recordResourceSample(sample),
-    read: range => worker.readResourceHistory(range),
-    formatConnectionSnapshot: snapshot => worker.formatConnectionSnapshot(snapshot),
+    record: (sample) => worker.recordResourceSample(sample),
+    read: (range) => worker.readResourceHistory(range),
+    formatConnectionSnapshot: (snapshot) => worker.formatConnectionSnapshot(snapshot),
     close: () => worker.close(),
   };
 }

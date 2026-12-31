@@ -1,4 +1,4 @@
-import { protocols } from '@v2ray-manager/generator';
+import { protocols } from '../services';
 
 export function parseTunnelPath(path) {
   const match = /^\/([a-z]+)\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(path);

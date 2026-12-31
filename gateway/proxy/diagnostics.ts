@@ -1,4 +1,9 @@
-export function createTunnelDiagnostics({ enabled = false, logger, now = () => performance.now(), onChange = () => {} }) {
+export function createTunnelDiagnostics({
+  enabled = false,
+  logger,
+  now = () => performance.now(),
+  onChange = () => {},
+}) {
   const recentEvents = [];
   let lastEventLoopDelay = null;
 
@@ -43,7 +48,13 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
     }),
     rejected(client, statusCode, reason, details = {}) {
       if (!enabled) return;
-      const fields = { ...client, observedAt: new Date().toISOString(), statusCode, reason, ...details };
+      const fields = {
+        ...client,
+        observedAt: new Date().toISOString(),
+        statusCode,
+        reason,
+        ...details,
+      };
       logger.warn(fields, 'Tunnel handshake rejected');
       record('rejected', fields, 'warning');
     },
@@ -78,12 +89,20 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
         captureUpstreamEndpoint(upstream);
         handshakeStatus = statusCode;
         handshakeMs = Math.max(0, now() - startedAt);
-        logger.info({ ...client, observedAt: new Date().toISOString(), statusCode, handshakeMs }, 'Tunnel upstream handshake');
+        logger.info(
+          {
+            ...client,
+            observedAt: new Date().toISOString(),
+            statusCode,
+            handshakeMs,
+          },
+          'Tunnel upstream handshake',
+        );
       }
 
       socket.once('end', () => observe('client-facing', 'end'));
-      socket.once('error', error => observe('client-facing', 'error', error));
-      socket.once('close', hadError => {
+      socket.once('error', (error) => observe('client-facing', 'error', error));
+      socket.once('close', (hadError) => {
         observe('client-facing', 'close');
         closed = true;
         const fields = {
@@ -116,21 +135,21 @@ export function createTunnelDiagnostics({ enabled = false, logger, now = () => p
       return {
         handshake,
         request(request) {
-          request.once('socket', targetSocket => {
+          request.once('socket', (targetSocket) => {
             upstream = targetSocket;
             upstreamBaseline = { upload: upstream.bytesWritten, download: upstream.bytesRead };
             captureUpstreamEndpoint(upstream);
             upstream.once('connect', () => captureUpstreamEndpoint(upstream));
             upstream.once('end', () => observe('upstream', 'end'));
-            upstream.once('error', error => observe('upstream', 'error', error));
+            upstream.once('error', (error) => observe('upstream', 'error', error));
             upstream.once('close', () => observe('upstream', 'close'));
           });
           request.once('upgrade', (response, targetSocket) => {
             captureUpstreamEndpoint(targetSocket);
             handshake(response.statusCode);
           });
-          request.once('response', response => handshake(response.statusCode));
-          request.once('error', error => observe('upstream', 'error', error));
+          request.once('response', (response) => handshake(response.statusCode));
+          request.once('error', (error) => observe('upstream', 'error', error));
         },
         gatewayClose(reason) {
           gatewayReason = reason;

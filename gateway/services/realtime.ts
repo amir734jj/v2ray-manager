@@ -5,7 +5,10 @@ import { gatewayEvents } from './events.ts';
 import { connectionsSnapshot, statusSnapshot, usersSnapshot } from './status.ts';
 import { createSnapshotCache } from './snapshot-cache.ts';
 
-export function attachRealtime(server, { accounts, tunnels, blocklist, secureCookies, logger, ipDetails, diagnostics }) {
+export function attachRealtime(
+  server,
+  { accounts, tunnels, blocklist, secureCookies, logger, ipDetails, diagnostics },
+) {
   const io = new Server(server, {
     path: '/socket.io/',
     transports: ['websocket'],
@@ -21,7 +24,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
     connections: createSnapshotCache(() => connectionsSnapshot(tunnels), { ttl: 1000 }),
   };
   const clients = new Set();
-  const notify = resource => {
+  const notify = (resource) => {
     for (const client of clients) client.schedule(resource);
   };
   const coalesceDelayMs = 200;
@@ -40,7 +43,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
       }
       if (resources.includes('users')) snapshots.users.invalidate();
       if (resources.includes('connections')) snapshots.connections.invalidate();
-      for (const resource of resources) notify(resource);
+      for (const resourceName of resources) notify(resourceName);
     }, coalesceDelayMs);
     pendingTimer.unref();
   }
@@ -48,7 +51,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
   const onUsers = () => scheduleResource('users');
   const onConnections = () => scheduleResource('connections');
   const onHeartbeat = onConnections;
-  const onRevoked = token => {
+  const onRevoked = (token) => {
     for (const client of clients) {
       if (client.token === token) client.expire();
     }
@@ -93,7 +96,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
     }
   });
 
-  io.on('connection', socket => {
+  io.on('connection', (socket) => {
     const subscriptions = new Set();
     const pending = new Set();
     let timer;
@@ -128,24 +131,31 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
           client.expire();
           return;
         }
-        for (const resource of resources) {
-          if (!subscriptions.has(resource)) continue;
-          if (resource !== 'status' && !user.admin) {
-            subscriptions.delete(resource);
-            socket.emit('resource-error', { resource, message: 'Administrator access is required' });
-            continue;
+        for (const resourceName of resources) {
+          if (subscriptions.has(resourceName)) {
+            if (resourceName !== 'status' && !user.admin) {
+              subscriptions.delete(resourceName);
+              socket.emit('resource-error', { resource: resourceName, message: 'Administrator access is required' });
+            } else {
+              let snapshot;
+              if (resourceName === 'status') snapshot = user.admin ? snapshots.adminStatus : snapshots.status;
+              else snapshot = snapshots[resourceName];
+              const data = await snapshot.get();
+              if (socket.connected && subscriptions.has(resourceName)) {
+                socket.emit('resource', { resource: resourceName, data });
+              }
+            }
           }
-          const data = await (resource === 'status'
-            ? user.admin ? snapshots.adminStatus : snapshots.status
-            : snapshots[resource]).get();
-          if (socket.connected && subscriptions.has(resource)) socket.emit('resource', { resource, data });
         }
       } catch (error) {
         logger.error({ err: error }, 'Realtime update failed');
         if (socket.connected) {
           for (const resource of resources) {
             if (subscriptions.has(resource)) {
-              socket.emit('resource-error', { resource, message: 'Realtime update failed; retrying on the next change' });
+              socket.emit('resource-error', {
+                resource,
+                message: 'Realtime update failed; retrying on the next change',
+              });
             }
           }
         }
@@ -158,7 +168,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
       }
     }
 
-    socket.on('subscribe', resource => {
+    socket.on('subscribe', (resource) => {
       if (!['status', 'users', 'connections'].includes(resource)) {
         socket.emit('resource-error', {
           resource: typeof resource === 'string' ? resource : '',
@@ -169,7 +179,7 @@ export function attachRealtime(server, { accounts, tunnels, blocklist, secureCoo
       subscriptions.add(resource);
       client.schedule(resource);
     });
-    socket.on('unsubscribe', resource => {
+    socket.on('unsubscribe', (resource) => {
       subscriptions.delete(resource);
       pending.delete(resource);
     });

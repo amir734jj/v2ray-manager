@@ -17,7 +17,7 @@ export function useResource(path) {
   }, [socket, resource]);
 
   useEffect(() => {
-    if (!socket) return;
+    if (!socket) return undefined;
     function connect() {
       setLoading(true);
       socket.emit('subscribe', resource);
@@ -58,5 +58,11 @@ export function useResource(path) {
     };
   }, [socket, resource]);
 
-  return { data, error, loading, refresh, lastUpdatedAt };
+  return {
+    data,
+    error,
+    loading,
+    refresh,
+    lastUpdatedAt,
+  };
 }

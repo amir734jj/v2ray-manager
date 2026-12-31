@@ -6,12 +6,20 @@ const MAX_PENDING = 10000;
 
 export function parseDestination(message) {
   if (typeof message !== 'string' || message.length > 4096) return null;
-  const match = /^\S+ accepted (?:tcp|udp):([^\s:]+):([0-9]{1,5})(?: \[[^\]\r\n]*\])? email: connection-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(message);
+  const match =
+    /^\S+ accepted (?:tcp|udp):([^\s:]+):([0-9]{1,5})(?: \[[^\]\r\n]*\])? email: connection-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(
+      message,
+    );
   if (!match || Number(match[2]) < 1 || Number(match[2]) > 65535) return null;
   if (/[/\\@?#%]/.test(match[1])) return null;
   const domain = domainToASCII(match[1]).toLowerCase().replace(/\.$/, '');
-  if (!domain || domain.length > 253 || isIP(domain)
-    || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(domain)) return null;
+  if (
+    !domain ||
+    domain.length > 253 ||
+    isIP(domain) ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(domain)
+  )
+    return null;
   return { connectionId: match[3], domain };
 }
 
@@ -33,7 +41,8 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
     const failedStream = stream;
     stream = undefined;
     connected = false;
-    streamError = 'Domain collection is unavailable; recent destinations may be incomplete. Check V2Ray LoggerService and gateway logs.';
+    streamError =
+      'Domain collection is unavailable; recent destinations may be incomplete. Check V2Ray LoggerService and gateway logs.';
     logger.warn({ errorCode: error?.code }, 'V2Ray destination log stream disconnected');
     retry = setTimeout(() => {
       retry = undefined;
@@ -52,7 +61,7 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
         streamError = null;
         onChange();
       });
-      stream.on('data', response => {
+      stream.on('data', (response) => {
         const destination = parseDestination(response.message);
         if (!destination) return;
         const key = `${destination.connectionId}:${destination.domain}`;
@@ -81,12 +90,20 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
       stream?.cancel();
     },
     status() {
+      let status = connected ? 'ready' : 'loading';
+      if (streamError || storageError || overflow || previousOverflow) status = 'error';
       return {
-        status: streamError || storageError || overflow || previousOverflow ? 'error' : connected ? 'ready' : 'loading',
-        error: lodash.compact([
-          streamError, storageError,
-          overflow || previousOverflow ? 'Some domain observations were dropped because the collection buffer was full.' : null,
-        ]).join(' ') || null,
+        status,
+        error:
+          lodash
+            .compact([
+              streamError,
+              storageError,
+              overflow || previousOverflow
+                ? 'Some domain observations were dropped because the collection buffer was full.'
+                : null,
+            ])
+            .join(' ') || null,
       };
     },
     flush() {
@@ -114,7 +131,7 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
     overflow = false;
     try {
       const ids = await listIds();
-      const activeIds = lodash.filter(ids, id => !removedIds.has(id));
+      const activeIds = lodash.filter(ids, (id) => !removedIds.has(id));
       await store.record([...batch.values()], activeIds);
       const knownIds = new Set(ids);
       for (const id of removedIds) {
@@ -123,15 +140,20 @@ export function createDestinationMonitor({ api, store, listIds, logger, onChange
       storageError = null;
       previousOverflow = dropped;
     } catch (error) {
-      storageError = 'Recent destinations could not be saved; displayed history may be stale. Check gateway logs and the SQLite store.';
-      logger.warn({ errorName: error.name, errorCode: error.original?.code ?? error.code }, 'Destination persistence failed');
+      storageError =
+        'Recent destinations could not be saved; displayed history may be stale. Check gateway logs and the SQLite store.';
+      logger.warn(
+        { errorName: error.name, errorCode: error.original?.code ?? error.code },
+        'Destination persistence failed',
+      );
       for (const [key, observation] of batch) {
-        if (pending.has(key)) continue;
-        if (pending.size >= MAX_PENDING) {
-          overflow = true;
-          break;
+        if (!pending.has(key)) {
+          if (pending.size >= MAX_PENDING) {
+            overflow = true;
+            break;
+          }
+          pending.set(key, observation);
         }
-        pending.set(key, observation);
       }
     }
   }

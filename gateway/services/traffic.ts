@@ -1,6 +1,10 @@
 import lodash from 'lodash';
 
-export function createTrafficMeter({ now = () => performance.now(), wallNow = () => Date.now(), upstream = false } = {}) {
+export function createTrafficMeter({
+  now = () => performance.now(),
+  wallNow = () => Date.now(),
+  upstream = false,
+} = {}) {
   const sockets = new Map();
   const groups = new Map();
   const uploadCounter = upstream ? 'bytesWritten' : 'bytesRead';
@@ -43,14 +47,22 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
 
   function observeGroupTraffic(baseline, current, observedAt) {
     if (!baseline.group) return;
-    if (current.uploadBytes !== baseline.observedUploadBytes || current.downloadBytes !== baseline.observedDownloadBytes) {
+    if (
+      current.uploadBytes !== baseline.observedUploadBytes ||
+      current.downloadBytes !== baseline.observedDownloadBytes
+    ) {
       baseline.group.lastTrafficAt = observedAt;
     }
     baseline.observedUploadBytes = current.uploadBytes;
     baseline.observedDownloadBytes = current.downloadBytes;
   }
 
-  function track(socket, bufferedBytes = 0, detailed = false, { groupId, connectedAt, protocol, transport, subscriptionName } = {}) {
+  function track(
+    socket,
+    bufferedBytes = 0,
+    detailed = false,
+    { groupId, connectedAt, protocol, transport, subscriptionName } = {},
+  ) {
     const baseline = {
       upload: socket[uploadCounter] - (upstream ? 0 : bufferedBytes),
       download: socket[downloadCounter] - (upstream ? bufferedBytes : 0),
@@ -113,6 +125,7 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
         }),
       };
     }
+    return undefined;
   }
 
   function sample() {
@@ -135,13 +148,14 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
         baseline.group.sampledDownloadBytes += current.downloadBytes;
       }
       observeGroupTraffic(baseline, current, observedAt);
-      if (!baseline.details) continue;
-      const details = baseline.details;
-      details.intervalSeconds = intervalSeconds;
-      details.uploadBytesPerSecond = (current.uploadBytes - details.sampledUploadBytes) / intervalSeconds;
-      details.downloadBytesPerSecond = (current.downloadBytes - details.sampledDownloadBytes) / intervalSeconds;
-      details.sampledUploadBytes = current.uploadBytes;
-      details.sampledDownloadBytes = current.downloadBytes;
+      if (baseline.details) {
+        const { details } = baseline;
+        details.intervalSeconds = intervalSeconds;
+        details.uploadBytesPerSecond = (current.uploadBytes - details.sampledUploadBytes) / intervalSeconds;
+        details.downloadBytesPerSecond = (current.downloadBytes - details.sampledDownloadBytes) / intervalSeconds;
+        details.sampledUploadBytes = current.uploadBytes;
+        details.sampledDownloadBytes = current.downloadBytes;
+      }
     }
     rate = {
       intervalSeconds,
@@ -168,13 +182,13 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
     const activeProtocolTransports = lodash.sortBy(
       lodash.uniqBy(
         [...(group?.sockets.values() ?? [])]
-          .filter(baseline => baseline.protocol && baseline.transport)
-          .map(baseline => ({
+          .filter((baseline) => baseline.protocol && baseline.transport)
+          .map((baseline) => ({
             protocol: baseline.protocol,
             transport: baseline.transport,
             subscriptionName: baseline.subscriptionName ?? null,
           })),
-        item => `${item.protocol}:${item.transport}:${item.subscriptionName ?? ''}`,
+        (item) => `${item.protocol}:${item.transport}:${item.subscriptionName ?? ''}`,
       ),
       ['protocol', 'transport'],
     );
@@ -184,15 +198,23 @@ export function createTrafficMeter({ now = () => performance.now(), wallNow = ()
       connectedSince,
       lastConnectedSince: connectedSince ?? group?.lastConnectedSince ?? null,
       lastTrafficAt: group?.lastTrafficAt ?? null,
-      traffic: group ? { ...groupTotals(group), ...group.rate } : {
-        uploadBytes: 0,
-        downloadBytes: 0,
-        intervalSeconds: rate.intervalSeconds,
-        uploadBytesPerSecond: rate.intervalSeconds === null ? null : 0,
-        downloadBytesPerSecond: rate.intervalSeconds === null ? null : 0,
-      },
+      traffic: group
+        ? { ...groupTotals(group), ...group.rate }
+        : {
+            uploadBytes: 0,
+            downloadBytes: 0,
+            intervalSeconds: rate.intervalSeconds,
+            uploadBytesPerSecond: rate.intervalSeconds === null ? null : 0,
+            downloadBytesPerSecond: rate.intervalSeconds === null ? null : 0,
+          },
     };
   }
 
-  return { track, sample, groupSnapshot, rates: () => ({ ...rate }), snapshot: () => ({ ...totals(), ...rate }) };
+  return {
+    track,
+    sample,
+    groupSnapshot,
+    rates: () => ({ ...rate }),
+    snapshot: () => ({ ...totals(), ...rate }),
+  };
 }

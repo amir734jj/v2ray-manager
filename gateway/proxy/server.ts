@@ -1,7 +1,7 @@
 import httpProxy from 'http-proxy-3';
 import lodash from 'lodash';
 import { parsePort } from '../config';
-import { createTrafficMeter } from '../services';
+import { createTrafficMeter, protocols } from '../services';
 import { createGatewayHandler } from './gateway.ts';
 import { createTunnelHandler } from './tunnels.ts';
 import { activeTunnelIps, disconnectTunnelSockets } from './sockets.ts';
@@ -10,21 +10,34 @@ import { createTunnelDiagnostics } from './diagnostics.ts';
 import { createGrpcGateway } from './grpc.ts';
 import { createHttpUpgradeGateway } from './httpupgrade.ts';
 import { createXhttpGateway } from './xhttp.ts';
-import { protocols } from '@v2ray-manager/generator';
 
-export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, trustCloudflareHeaders = 'auto', trustProxy, logTraffic = true, tunnelDiagnostics = false, onDiagnosticsChange, formatConnectionSnapshot }) {
-  const routes = new Map(lodash.map(lodash.toPairs(ports), ([protocol, port]) => [
-    `/${protocol}`, `http://${upstreamHost}:${parsePort(port, `/${protocol} upstream port`)}`,
-  ]));
+export function createGatewayProxy({
+  upstreamHost,
+  ports,
+  blocklist,
+  logger,
+  trustCloudflareHeaders = 'auto',
+  trustProxy,
+  logTraffic = true,
+  tunnelDiagnostics = false,
+  onDiagnosticsChange,
+  formatConnectionSnapshot,
+}) {
+  const routes = new Map(
+    lodash.map(lodash.toPairs(ports), ([protocol, port]) => [
+      `/${protocol}`,
+      `http://${upstreamHost}:${parsePort(port, `/${protocol} upstream port`)}`,
+    ]),
+  );
   const sockets = new Map();
   const tunnelSockets = new Map();
   const wsConnections = new WeakMap();
   const measurements = new WeakMap();
-  const grpcTraffic = logTraffic ? new Map(protocols.map(protocol => [protocol, createTrafficMeter()])) : null;
+  const grpcTraffic = logTraffic ? new Map(protocols.map((protocol) => [protocol, createTrafficMeter()])) : null;
   const transportTraffic = logTraffic ? new Map() : null;
   function transportMeters(transport) {
     if (!transportTraffic) return null;
-    const meters = new Map(protocols.map(protocol => [protocol, createTrafficMeter()]));
+    const meters = new Map(protocols.map((protocol) => [protocol, createTrafficMeter()]));
     transportTraffic.set(transport, meters);
     return meters;
   }
@@ -56,8 +69,9 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
 
   return {
     diagnosticsSnapshot: diagnostics.snapshot,
-    disconnectTunnel: (id, reason, transport, protocol) => disconnectTunnelSockets(tunnelSockets, id, reason, transport, protocol),
-    listTunnelIps: id => lodash.sortBy([...activeTunnelIps(tunnelSockets, id)]),
+    disconnectTunnel: (id, reason, transport, protocol) =>
+      disconnectTunnelSockets(tunnelSockets, id, reason, transport, protocol),
+    listTunnelIps: (id) => lodash.sortBy([...activeTunnelIps(tunnelSockets, id)]),
     blocklist: {
       list: blocklist.list,
       async block(value) {
@@ -68,7 +82,7 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
             connection.blocked = true;
             connection.diagnostics?.gatewayClose('ip_blocked');
             socket.destroy();
-            disconnected++;
+            disconnected += 1;
           }
         }
         logger.warn({ ip, disconnected }, 'Gateway IP blocked');
@@ -80,40 +94,96 @@ export function createGatewayProxy({ upstreamHost, ports, blocklist, logger, tru
         return ip;
       },
     },
-    createHandler: (app, { tunnels } = {}) => createGatewayHandler({
-      app, routes, blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders,
-    }),
+    createHandler: (app, { tunnels } = {}) =>
+      createGatewayHandler({
+        app,
+        routes,
+        blocklist,
+        tunnels,
+        logger,
+        trustProxy,
+        trustCloudflareHeaders,
+      }),
     createGrpcServer({ tunnels, upstreamPorts }) {
       grpcGateway = createGrpcGateway({
-        upstreamHost, upstreamPorts, tunnels, sockets, tunnelSockets, blocklist, logger, diagnostics, trustProxy, trustCloudflareHeaders,
-        traffic: grpcTraffic, measurements,
+        upstreamHost,
+        upstreamPorts,
+        tunnels,
+        sockets,
+        tunnelSockets,
+        blocklist,
+        logger,
+        diagnostics,
+        trustProxy,
+        trustCloudflareHeaders,
+        traffic: grpcTraffic,
+        measurements,
       });
       return grpcGateway.server;
     },
     createHttpUpgradeServer({ tunnels, upstreamPorts }) {
       httpUpgradeGateway = createHttpUpgradeGateway({
-        upstreamHost, upstreamPorts, tunnels, sockets, tunnelSockets, blocklist, logger, diagnostics, trustProxy, trustCloudflareHeaders,
-        traffic: transportMeters('httpupgrade'), measurements,
+        upstreamHost,
+        upstreamPorts,
+        tunnels,
+        sockets,
+        tunnelSockets,
+        blocklist,
+        logger,
+        diagnostics,
+        trustProxy,
+        trustCloudflareHeaders,
+        traffic: transportMeters('httpupgrade'),
+        measurements,
       });
       return httpUpgradeGateway.server;
     },
     createXhttpServer({ tunnels, upstreamPorts }) {
       xhttpGateway = createXhttpGateway({
-        upstreamHost, upstreamPorts, tunnels, sockets, tunnelSockets, blocklist, logger, diagnostics, trustProxy, trustCloudflareHeaders,
-        traffic: transportMeters('xhttp'), measurements,
+        upstreamHost,
+        upstreamPorts,
+        tunnels,
+        sockets,
+        tunnelSockets,
+        blocklist,
+        logger,
+        diagnostics,
+        trustProxy,
+        trustCloudflareHeaders,
+        traffic: transportMeters('xhttp'),
+        measurements,
       });
       return xhttpGateway.server;
     },
     attach(server, { tunnels }) {
       stopEventLoopDiagnostics = diagnostics.watchEventLoop();
-      if (logTraffic) stopUpstreamTraffic = logUpstreamTraffic(proxy, logger, routes.keys(), {
-        tunnelSockets, wsConnections, measurements, grpcTraffic, transportTraffic,
-        formatSnapshot: formatConnectionSnapshot,
-      });
-      server.on('upgrade', createTunnelHandler({
-        tunnels, routes, blocklist, logger, sockets, tunnelSockets, wsConnections, proxy, trustCloudflareHeaders, trustProxy, diagnostics,
-      }));
-      server.on('connection', socket => {
+      if (logTraffic) {
+        stopUpstreamTraffic = logUpstreamTraffic(proxy, logger, routes.keys(), {
+          tunnelSockets,
+          wsConnections,
+          measurements,
+          grpcTraffic,
+          transportTraffic,
+          formatSnapshot: formatConnectionSnapshot,
+        });
+      }
+      server.on(
+        'upgrade',
+        createTunnelHandler({
+          tunnels,
+          routes,
+          blocklist,
+          logger,
+          sockets,
+          tunnelSockets,
+          wsConnections,
+          proxy,
+          trustCloudflareHeaders,
+          trustProxy,
+          diagnostics,
+        }),
+      );
+      server.on('connection', (socket) => {
         sockets.set(socket, null);
         socket.once('close', () => sockets.delete(socket));
       });

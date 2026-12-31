@@ -19,7 +19,7 @@ function checkHttp2(port, label) {
     session.once('close', () => clearTimeout(timer));
     const request = session.request({ ':path': '/healthz' });
     request.once('error', reject);
-    request.once('response', headers => {
+    request.once('response', (headers) => {
       if (headers[':status'] !== 200) reject(new Error(`${label} health check returned ${headers[':status']}`));
       else resolve();
       session.close();
@@ -35,10 +35,12 @@ try {
     ['GATEWAY_GRPC_PORT', 'gRPC', checkHttp2, process.env.V2RAY_GRPC_HOST],
     ['GATEWAY_HTTPUPGRADE_PORT', 'HTTPUpgrade', checkHttp, process.env.V2RAY_HTTPUPGRADE_HOST],
     ['GATEWAY_XHTTP_PORT', 'XHTTP', checkHttp2, process.env.V2RAY_XHTTP_HOST],
-  ].filter(([, , , enabled]) => enabled)
+  ]
+    .filter(([, , , enabled]) => enabled)
     .map(([variable, label, check]) => ({ port: readGatewayPort(variable), label, check }));
   await Promise.all(checks.map(({ port, label, check }) => check(port, label)));
 } catch (error) {
+  // eslint-disable-next-line no-console
   console.error('Gateway health check failed:', error.message);
   process.exitCode = 1;
 }

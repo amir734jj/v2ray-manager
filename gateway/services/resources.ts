@@ -17,7 +17,7 @@ export function createResourceMeter({
     const currentCpu = readCpu();
     const elapsedCpu = currentCpu.user - previousCpu.user + currentCpu.system - previousCpu.system;
     intervalSeconds = elapsedMilliseconds / 1000;
-    cpuPercent = elapsedCpu / (elapsedMilliseconds * 1000) * 100;
+    cpuPercent = (elapsedCpu / (elapsedMilliseconds * 1000)) * 100;
     previousCpu = currentCpu;
     sampledAt = currentTime;
   }
@@ -27,7 +27,13 @@ export function createResourceMeter({
     return {
       intervalSeconds,
       cpuPercent,
-      memory: { rssBytes: rss, heapUsedBytes: heapUsed, heapTotalBytes: heapTotal, externalBytes: external, arrayBuffersBytes: arrayBuffers },
+      memory: {
+        rssBytes: rss,
+        heapUsedBytes: heapUsed,
+        heapTotalBytes: heapTotal,
+        externalBytes: external,
+        arrayBuffersBytes: arrayBuffers,
+      },
     };
   }
 

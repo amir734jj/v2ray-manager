@@ -2,20 +2,22 @@ import { readFile } from 'node:fs/promises';
 import lodash from 'lodash';
 import { clientAddress } from '../services';
 
-const renderNotice = lodash.template(
-  await readFile(new URL('../views/access-notice.html', import.meta.url), 'utf8'),
-  { variable: 'notice' },
-);
+const renderNotice = lodash.template(await readFile(new URL('../views/access-notice.html', import.meta.url), 'utf8'), {
+  variable: 'notice',
+});
 
-export async function serveAccessNotice(request, response, {
-  blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders, subscriptionToken,
-}) {
+export async function serveAccessNotice(
+  request,
+  response,
+  { blocklist, tunnels, logger, trustProxy, trustCloudflareHeaders, subscriptionToken },
+) {
   const headers = {
     'cache-control': 'no-store',
     'content-type': 'text/plain; charset=utf-8',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': "default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    'content-security-policy':
+      "default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   };
   function send(status, body) {
     response.writeHead(status, { ...headers, 'content-length': Buffer.byteLength(body) });
@@ -53,9 +55,10 @@ export async function serveAccessNotice(request, response, {
         advice: ipLimitReached
           ? 'Disconnect this subscription on another network and try again, or contact the administrator.'
           : 'If you still cannot connect, check the public blocked-IP page or contact the administrator for help.',
-        detail: maxConcurrentIps > 0
-          ? `This subscription allows up to ${maxConcurrentIps} simultaneous public IP addresses. Already-connected IPs may open more tunnels.`
-          : 'This subscription has no concurrent IP limit.',
+        detail:
+          maxConcurrentIps > 0
+            ? `This subscription allows up to ${maxConcurrentIps} simultaneous public IP addresses. Already-connected IPs may open more tunnels.`
+            : 'This subscription has no concurrent IP limit.',
       });
       return;
     }

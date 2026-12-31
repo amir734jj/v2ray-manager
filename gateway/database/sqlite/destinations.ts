@@ -9,39 +9,52 @@ const WRITE_BATCH = 500;
 const PRUNE_INTERVAL_MS = 60 * 1000;
 
 export async function createDestinations(database, clock = Date.now) {
-  const Destination = database.define('SubscriptionDestination', {
-    connectionId: { type: DataTypes.UUID, primaryKey: true },
-    domain: { type: DataTypes.STRING(253), primaryKey: true },
-    lastSeen: { type: DataTypes.BIGINT, allowNull: false },
-  }, {
-    tableName: 'gateway_subscription_destinations',
-    timestamps: false,
-    indexes: [{ fields: ['lastSeen'] }, { fields: ['connectionId', 'lastSeen'] }],
-  });
+  const Destination = database.define(
+    'SubscriptionDestination',
+    {
+      connectionId: { type: DataTypes.UUID, primaryKey: true },
+      domain: { type: DataTypes.STRING(253), primaryKey: true },
+      lastSeen: { type: DataTypes.BIGINT, allowNull: false },
+    },
+    {
+      tableName: 'gateway_subscription_destinations',
+      timestamps: false,
+      indexes: [{ fields: ['lastSeen'] }, { fields: ['connectionId', 'lastSeen'] }],
+    },
+  );
   await Destination.sync();
-  const Settings = database.define('DestinationSettings', {
-    id: { type: DataTypes.INTEGER, primaryKey: true },
-    retentionHours: { type: DataTypes.INTEGER, allowNull: false },
-  }, {
-    tableName: 'gateway_destination_settings',
-    timestamps: false,
-  });
+  const Settings = database.define(
+    'DestinationSettings',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true },
+      retentionHours: { type: DataTypes.INTEGER, allowNull: false },
+    },
+    {
+      tableName: 'gateway_destination_settings',
+      timestamps: false,
+    },
+  );
   await Settings.sync();
   const [settings] = await Settings.findOrCreate({ where: { id: 1 }, defaults: { retentionHours: 24 } });
-  let retentionHours = settings.retentionHours;
+  let { retentionHours } = settings;
   let lastPrunedAt = -Infinity;
   let previousIds = null;
 
-  async function prune(where) {
+  async function prune(filter) {
     let count;
     do {
-      count = await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+      count = await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async (transaction) => {
         const rows = await Destination.findAll({
-          attributes: ['connectionId', 'domain'], where, limit: WRITE_BATCH, raw: true, transaction,
+          attributes: ['connectionId', 'domain'],
+          where: filter,
+          limit: WRITE_BATCH,
+          raw: true,
+          transaction,
         });
         if (rows.length) {
           await Destination.destroy({
-            where: { [Op.or]: rows }, transaction,
+            where: { [Op.or]: rows },
+            transaction,
           });
         }
         return rows.length;
@@ -52,7 +65,7 @@ export async function createDestinations(database, clock = Date.now) {
 
   async function listMany(ids) {
     if (!Array.isArray(ids)) throw new TypeError('Subscription IDs must be an array');
-    const grouped = new Map(ids.map(id => [id, []]));
+    const grouped = new Map(ids.map((id) => [id, []]));
     const cutoff = clock() - retentionHours * HOUR_MS;
     // SQLite limits a compound SELECT to 500 branches.
     for (const batch of lodash.chunk([...grouped.keys()], READ_BATCH)) {
@@ -60,16 +73,23 @@ export async function createDestinations(database, clock = Date.now) {
         attributes: ['connectionId', 'domain', 'lastSeen'],
         where: { lastSeen: { [Op.gt]: cutoff } },
         groupedLimit: { limit: 50, on: 'connectionId', values: batch },
-        order: [['lastSeen', 'DESC'], ['domain', 'ASC']],
+        order: [
+          ['lastSeen', 'DESC'],
+          ['domain', 'ASC'],
+        ],
         raw: true,
       });
       for (const row of rows) grouped.get(row.connectionId).push(row);
     }
-    return new Map([...grouped].map(([id, rows]) => [id,
-      lodash.orderBy(rows, [row => Number(row.lastSeen), 'domain'], ['desc', 'asc']).map(row => ({
-        domain: row.domain, lastSeen: new Date(Number(row.lastSeen)).toISOString(),
-      })),
-    ]));
+    return new Map(
+      [...grouped].map(([id, rows]) => [
+        id,
+        lodash.orderBy(rows, [(row) => Number(row.lastSeen), 'domain'], ['desc', 'asc']).map((row) => ({
+          domain: row.domain,
+          lastSeen: new Date(Number(row.lastSeen)).toISOString(),
+        })),
+      ]),
+    );
   }
 
   return {
@@ -79,7 +99,10 @@ export async function createDestinations(database, clock = Date.now) {
     },
     async setRetentionHours(hours) {
       if (!Number.isSafeInteger(hours) || hours < 1 || !Number.isSafeInteger(hours * HOUR_MS)) {
-        throw createError(400, 'Domain retention must be a positive whole number of hours within the supported numeric range');
+        throw createError(
+          400,
+          'Domain retention must be a positive whole number of hours within the supported numeric range',
+        );
       }
       await Settings.update({ retentionHours: hours }, { where: { id: 1 } });
       retentionHours = hours;
@@ -92,18 +115,18 @@ export async function createDestinations(database, clock = Date.now) {
       const activeIds = new Set(ids);
       const now = clock();
       const cutoff = now - retentionHours * HOUR_MS;
-      const rows = lodash.filter(observations, row => activeIds.has(row.connectionId) && row.lastSeen > cutoff);
+      const rows = lodash.filter(observations, (row) => activeIds.has(row.connectionId) && row.lastSeen > cutoff);
       for (const batch of lodash.chunk(rows, WRITE_BATCH)) {
-        await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, transaction => {
-          return Destination.bulkCreate(batch, { updateOnDuplicate: ['lastSeen'], transaction });
-        });
+        await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, (transaction) =>
+          Destination.bulkCreate(batch, { updateOnDuplicate: ['lastSeen'], transaction }),
+        );
         await setImmediate();
       }
       if (now - lastPrunedAt >= PRUNE_INTERVAL_MS) {
         await prune({ lastSeen: { [Op.lte]: cutoff } });
         lastPrunedAt = now;
       }
-      if (!previousIds || previousIds.size !== activeIds.size || lodash.some(ids, id => !previousIds.has(id))) {
+      if (!previousIds || previousIds.size !== activeIds.size || lodash.some(ids, (id) => !previousIds.has(id))) {
         await prune(ids.length ? { connectionId: { [Op.notIn]: ids } } : {});
         previousIds = activeIds;
       }
@@ -129,18 +152,25 @@ export async function createDestinations(database, clock = Date.now) {
         });
       }
       if (after) {
-        conditions.push({ lastSeen: { [Op.lte]: after.lastSeen } }, {
-          [Op.or]: [
-            { lastSeen: { [Op.lt]: after.lastSeen } },
-            { lastSeen: after.lastSeen, connectionId: { [Op.gt]: after.connectionId } },
-            { lastSeen: after.lastSeen, connectionId: after.connectionId, domain: { [Op.gt]: after.domain } },
-          ],
-        });
+        conditions.push(
+          { lastSeen: { [Op.lte]: after.lastSeen } },
+          {
+            [Op.or]: [
+              { lastSeen: { [Op.lt]: after.lastSeen } },
+              { lastSeen: after.lastSeen, connectionId: { [Op.gt]: after.connectionId } },
+              { lastSeen: after.lastSeen, connectionId: after.connectionId, domain: { [Op.gt]: after.domain } },
+            ],
+          },
+        );
       }
       const rows = await Destination.findAll({
         attributes: ['connectionId', 'domain', 'lastSeen'],
         where: { [Op.and]: conditions },
-        order: [['lastSeen', 'DESC'], ['connectionId', 'ASC'], ['domain', 'ASC']],
+        order: [
+          ['lastSeen', 'DESC'],
+          ['connectionId', 'ASC'],
+          ['domain', 'ASC'],
+        ],
         limit: 51,
         raw: true,
       });

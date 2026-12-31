@@ -1,13 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import lodash from 'lodash';
-import { createClientConfigs, createConnectionUrls, createGrpcProfiles, createHttpUpgradeProfiles, createV2rayNgSubscriptionProfiles, createXhttpProfiles, protocols, shadowsocksMethod, validateHost } from '@v2ray-manager/generator';
+import {
+  createClientConfigs,
+  createConnectionUrls,
+  createGrpcProfiles,
+  createHttpUpgradeProfiles,
+  createV2rayNgSubscriptionProfiles,
+  createXhttpProfiles,
+  protocols,
+  shadowsocksMethod,
+  validateHost,
+} from './generator.ts';
 import { BACKGROUND_WORKER_MESSAGE, publicConnection } from '../database';
 import { isIpLimitReached, parseTunnelPath } from '../proxy';
 import { createDestinationMonitor } from './destinations.ts';
+import { recordV2rayStats } from './status.ts';
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const tokenHash = token => createHash('sha256').update(token).digest('hex');
+const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
 function destinationCursor(value) {
   if (value === undefined) return null;
@@ -21,9 +32,17 @@ function destinationCursor(value) {
     if (!(error instanceof SyntaxError)) throw error;
     throw createError(400, 'Invalid destination cursor');
   }
-  if (!Array.isArray(tuple) || tuple.length !== 3 || !Number.isSafeInteger(tuple[0]) || tuple[0] < 0
-    || typeof tuple[1] !== 'string' || !uuidPattern.test(tuple[1])
-    || typeof tuple[2] !== 'string' || !tuple[2].length || tuple[2].length > 253) {
+  if (
+    !Array.isArray(tuple) ||
+    tuple.length !== 3 ||
+    !Number.isSafeInteger(tuple[0]) ||
+    tuple[0] < 0 ||
+    typeof tuple[1] !== 'string' ||
+    !uuidPattern.test(tuple[1]) ||
+    typeof tuple[2] !== 'string' ||
+    !tuple[2].length ||
+    tuple[2].length > 253
+  ) {
     throw createError(400, 'Invalid destination cursor');
   }
   return { lastSeen: tuple[0], connectionId: tuple[1], domain: tuple[2] };
@@ -45,12 +64,17 @@ function validateIpLimit(value) {
 
 function subscriptionConfig(connection) {
   return {
-    inbounds: lodash.map(protocols, protocol => ({
+    inbounds: lodash.map(protocols, (protocol) => ({
       protocol,
       tag: `${protocol}-${connection.id.slice(0, 8)}`,
-      settings: protocol === 'shadowsocks'
-        ? { method: shadowsocksMethod, password: connection.credential, network: 'tcp' }
-        : { clients: [protocol === 'trojan' ? { password: connection.credential } : { id: connection.credential, alterId: 0 }] },
+      settings:
+        protocol === 'shadowsocks'
+          ? { method: shadowsocksMethod, password: connection.credential, network: 'tcp' }
+          : {
+              clients: [
+                protocol === 'trojan' ? { password: connection.credential } : { id: connection.credential, alterId: 0 },
+              ],
+            },
       streamSettings: { network: 'ws', wsSettings: { path: `/${protocol}/${connection.credential}` } },
     })),
   };
@@ -62,17 +86,25 @@ const extraTransports = {
 };
 
 function extraTransportProfiles(connection, { httpupgrade, xhttp } = {}) {
-  const profiles = httpupgrade ? Object.entries(createHttpUpgradeProfiles(connection, httpupgrade))
-    .map(([protocol, profile]) => ({ key: `${protocol}-httpupgrade`, ...profile })) : [];
+  const profiles = httpupgrade
+    ? Object.entries(createHttpUpgradeProfiles(connection, httpupgrade)).map(([protocol, profile]) => ({
+        key: `${protocol}-httpupgrade`,
+        ...profile,
+      }))
+    : [];
   if (xhttp) {
-    for (const [key, profile] of Object.entries(createXhttpProfiles(connection, xhttp))) profiles.push({ key, ...profile });
+    for (const [key, profile] of Object.entries(createXhttpProfiles(connection, xhttp)))
+      profiles.push({ key, ...profile });
   }
   return profiles;
 }
 
 function subscriptionProfiles(connection, host, client = '', grpcHost, transportHosts) {
   const urls = createConnectionUrls(subscriptionConfig(connection), host, { client });
-  const profiles = lodash.sortBy(Object.entries(urls).map(([key, link]) => ({ key, link })), 'link');
+  const profiles = lodash.sortBy(
+    Object.entries(urls).map(([key, link]) => ({ key, link })),
+    'link',
+  );
   if (grpcHost) {
     for (const [protocol, profile] of Object.entries(createGrpcProfiles(connection, grpcHost))) {
       profiles.push({ key: `${protocol}-grpc`, link: profile.link });
@@ -94,17 +126,35 @@ function subscriptionClientConfigs(connection, host, grpcHost, transportHosts) {
 }
 
 export function subscriptionContent(connection, host, client = '', grpcHost, transportHosts) {
-  return Buffer.from(lodash.map(subscriptionProfiles(connection, host, client, grpcHost, transportHosts), 'link').join('\n') + '\n').toString('base64');
+  return Buffer.from(
+    `${lodash.map(subscriptionProfiles(connection, host, client, grpcHost, transportHosts), 'link').join('\n')}\n`,
+  ).toString('base64');
 }
 
-export function createConnectionService({ connections, api, host, grpcHost, httpUpgradeHost, xhttpHost, disconnect, listIps, trafficUsage, subscriptionActivity, destinations, destinationSummary, activitySnapshot, logger, onChange: notifyChange = () => {} }) {
+export function createConnectionService({
+  connections,
+  api,
+  host,
+  grpcHost,
+  httpUpgradeHost,
+  xhttpHost,
+  disconnect,
+  listIps,
+  trafficUsage,
+  subscriptionActivity,
+  destinations,
+  destinationSummary,
+  activitySnapshot,
+  logger,
+  onChange: notifyChange = () => {},
+}) {
   validateHost(host);
   if (grpcHost) validateHost(grpcHost);
   const transportHosts = lodash.pickBy({ httpupgrade: httpUpgradeHost, xhttp: xhttpHost });
   for (const transportHost of Object.values(transportHosts)) validateHost(transportHost);
   const enabledTransports = Object.keys(transportHosts);
-  const transportCredentials = new Map(enabledTransports.map(transport => [transport, new Map()]));
-  const transportErrors = new Map(enabledTransports.map(transport => [transport, new Set()]));
+  const transportCredentials = new Map(enabledTransports.map((transport) => [transport, new Map()]));
+  const transportErrors = new Map(enabledTransports.map((transport) => [transport, new Set()]));
   const transportShadowsocksPrepared = new Set();
   let queue = Promise.resolve();
   let stopping = false;
@@ -118,7 +168,12 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   let statsQueue = Promise.resolve();
   let reconciliationError = null;
   let activityError = null;
-  let coreStats = { status: 'loading', sampledAt: null, uptimeSeconds: null, error: null };
+  let coreStats = {
+    status: 'loading',
+    sampledAt: null,
+    uptimeSeconds: null,
+    error: null,
+  };
   let collectionFailed = false;
   let overflowError = null;
   let coreCounters = new Map();
@@ -135,9 +190,13 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   let pendingListing = null;
   let listingVersion = 0;
   const destinationMonitor = createDestinationMonitor({
-    api, store: destinations, listIds: async () => lodash.map(await listRows(), 'id'), logger, onChange,
+    api,
+    store: destinations,
+    listIds: async () => lodash.map(await listRows(), 'id'),
+    logger,
+    onChange,
   });
-  trafficUsage.subscribe(event => {
+  trafficUsage.subscribe((event) => {
     if (event.type === BACKGROUND_WORKER_MESSAGE.SAMPLE) {
       applyStats(event.result);
     } else if (event.type === BACKGROUND_WORKER_MESSAGE.FAILURE) {
@@ -147,7 +206,7 @@ export function createConnectionService({ connections, api, host, grpcHost, http
 
   function onChange() {
     listingCache = null;
-    listingVersion++;
+    listingVersion += 1;
     notifyChange();
   }
 
@@ -158,7 +217,10 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     request.promise = (async () => {
       const rows = await listRows();
       const recentDestinations = await destinations.listMany(lodash.map(rows, 'id'));
-      const destinationSummaries = await destinationSummary.summarize(recentDestinations, destinations.getRetentionHours());
+      const destinationSummaries = await destinationSummary.summarize(
+        recentDestinations,
+        destinations.getRetentionHours(),
+      );
       const value = { rows, recentDestinations, destinationSummaries };
       if (request.version === listingVersion) listingCache = { value, expiresAt: Date.now() + 5000 };
       return value;
@@ -195,14 +257,20 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       return await operation();
     } catch (error) {
       if (Number.isInteger(error.status)) throw error;
-      logger.error({ errorName: error.name, errorCode: error.original?.code ?? error.code }, 'Tunnel management operation failed');
+      logger.error(
+        { errorName: error.name, errorCode: error.original?.code ?? error.code },
+        'Tunnel management operation failed',
+      );
       throw createError(503, 'Tunnel management failed; check gateway logs. Changes may have been saved.');
     }
   }
 
   function exclusive(operation) {
     const result = queue.then(() => guarded(operation));
-    queue = result.then(() => undefined, () => undefined);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 
@@ -229,7 +297,8 @@ export function createConnectionService({ connections, api, host, grpcHost, http
 
   function ensureAvailable(row) {
     if (!row.enabled) throw createError(403, 'This connection is paused');
-    if (row.syncStatus !== 'applied' || blocked.has(row.id)) throw createError(503, 'This connection is awaiting synchronization');
+    if (row.syncStatus !== 'applied' || blocked.has(row.id))
+      throw createError(503, 'This connection is awaiting synchronization');
   }
 
   async function findSubscription(token) {
@@ -262,9 +331,14 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       const message = 'Live V2Ray update failed; access is blocked until synchronization succeeds.';
       revokeAuthorization(row.id);
       disconnect(row.id, 'subscription_sync_failed');
-      logger.error({
-        connectionId: row.id, errorName: error.name, errorCode: error.original?.code ?? error.code,
-      }, 'Tunnel credential synchronization failed');
+      logger.error(
+        {
+          connectionId: row.id,
+          errorName: error.name,
+          errorCode: error.original?.code ?? error.code,
+        },
+        'Tunnel credential synchronization failed',
+      );
       await connections.update(row, { syncStatus: 'error', syncError: message });
       onChange();
       throw createError(503, message);
@@ -288,9 +362,15 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           grpcCredentials.delete(key);
           grpcErrors.add(key);
           disconnect(row.id, 'grpc_sync_failed', 'grpc', protocol);
-          logger.error({
-            connectionId: row.id, protocol, errorName: error.name, errorCode: error.original?.code ?? error.code,
-          }, 'gRPC credential synchronization failed; WebSocket access is unaffected');
+          logger.error(
+            {
+              connectionId: row.id,
+              protocol,
+              errorName: error.name,
+              errorCode: error.original?.code ?? error.code,
+            },
+            'gRPC credential synchronization failed; WebSocket access is unaffected',
+          );
           onChange();
         }
       }
@@ -305,7 +385,8 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           if (protocol === 'shadowsocks' && !transportShadowsocksPrepared.has(transport)) {
             throw createError(503, `${label} Shadowsocks listeners are awaiting cleanup`);
           }
-          if (credentials.get(key) !== row.credential || !row.enabled) await api.removeTransport(transport, protocol, row);
+          if (credentials.get(key) !== row.credential || !row.enabled)
+            await api.removeTransport(transport, protocol, row);
           if (row.enabled) {
             await api.addTransport(transport, protocol, row);
             credentials.set(key, row.credential);
@@ -317,9 +398,16 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           credentials.delete(key);
           errors.add(key);
           disconnect(row.id, `${transport}_sync_failed`, transport, protocol);
-          logger.error({
-            connectionId: row.id, protocol, transport, errorName: error.name, errorCode: error.original?.code ?? error.code,
-          }, `${label} credential synchronization failed; WebSocket access is unaffected`);
+          logger.error(
+            {
+              connectionId: row.id,
+              protocol,
+              transport,
+              errorName: error.name,
+              errorCode: error.original?.code ?? error.code,
+            },
+            `${label} credential synchronization failed; WebSocket access is unaffected`,
+          );
           onChange();
         }
       }
@@ -329,7 +417,7 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   async function reconcile() {
     const rows = await connections.all();
     if (!Array.isArray(rows)) throw new TypeError('Invalid subscription reconciliation rows');
-    const desired = new Map(lodash.map(rows, row => [row.id, row]));
+    const desired = new Map(lodash.map(rows, (row) => [row.id, row]));
     for (const key of new Set([...grpcCredentials.keys(), ...grpcErrors])) {
       if (!desired.has(key.split(':')[1])) {
         grpcCredentials.delete(key);
@@ -360,16 +448,19 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       }
     }
     for (const transport of enabledTransports) {
-      if (transportShadowsocksPrepared.has(transport)) continue;
-      try {
-        for (const row of rows) await api.removeTransport(transport, 'shadowsocks', row);
-        transportShadowsocksPrepared.add(transport);
-      } catch (error) {
-        logger.error({ errorCode: error.code, transport },
-          `${extraTransports[transport].label} Shadowsocks cleanup failed; WebSocket access is unaffected`);
+      if (!transportShadowsocksPrepared.has(transport)) {
+        try {
+          for (const row of rows) await api.removeTransport(transport, 'shadowsocks', row);
+          transportShadowsocksPrepared.add(transport);
+        } catch (error) {
+          logger.error(
+            { errorCode: error.code, transport },
+            `${extraTransports[transport].label} Shadowsocks cleanup failed; WebSocket access is unaffected`,
+          );
+        }
       }
     }
-    const probe = rows.find(row => row.enabled && appliedCredentials.get(row.id) === row.credential);
+    const probe = rows.find((row) => row.enabled && appliedCredentials.get(row.id) === row.credential);
     if (probe) await api.probe(probe);
     for (const [id, credential] of [...authorizationCredentials]) {
       const row = desired.get(id);
@@ -390,7 +481,9 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       }
     }
     authorizationReady = !stopping;
-    reconciliationError = failed ? 'Some tunnel credentials could not be synchronized; affected connections are blocked.' : null;
+    reconciliationError = failed
+      ? 'Some tunnel credentials could not be synchronized; affected connections are blocked.'
+      : null;
     onChange();
   }
 
@@ -421,7 +514,9 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     if (coreStats.sampledAt && saved.sampledAt && Date.parse(saved.sampledAt) < Date.parse(coreStats.sampledAt)) return;
     coreCounters = saved.counters;
     coreStats = {
-      status: collectionFailed || overflowError ? 'error' : 'ready', sampledAt: saved.sampledAt, uptimeSeconds: saved.uptimeSeconds,
+      status: collectionFailed || overflowError ? 'error' : 'ready',
+      sampledAt: saved.sampledAt,
+      uptimeSeconds: saved.uptimeSeconds,
       error: overflowError ?? (collectionFailed ? coreStats.error : null),
     };
     onChange();
@@ -429,11 +524,15 @@ export function createConnectionService({ connections, api, host, grpcHost, http
 
   function statsFailed(error, collection = false, overflow = false) {
     if (collection) collectionFailed = true;
-    if (overflow) overflowError = 'Traffic history writer queue overflowed; older samples were dropped and traffic history may be incomplete.';
+    if (overflow)
+      overflowError =
+        'Traffic history writer queue overflowed; older samples were dropped and traffic history may be incomplete.';
     coreStats = {
       ...coreStats,
       status: 'error',
-      error: overflowError ?? 'Traffic totals could not be collected or saved; displayed totals may be stale. Check gateway logs, the embedded metrics store, and the V2Ray StatsService.',
+      error:
+        overflowError ??
+        'Traffic totals could not be collected or saved; displayed totals may be stale. Check gateway logs, the embedded metrics store, and the V2Ray StatsService.',
     };
     logger.warn({ err: error }, 'V2Ray traffic collection or persistence failed');
     onChange();
@@ -442,15 +541,17 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   async function collectStats(resetId) {
     try {
       const sample = await api.stats();
+      recordV2rayStats(sample);
       const counters = new Map();
       for (const counter of sample.counters) {
         const match = /^user>>>connection-([a-f0-9-]+)>>>traffic>>>(uplink|downlink)$/.exec(counter.name);
-        if (!match || !uuidPattern.test(match[1])) continue;
-        const value = BigInt(counter.value);
-        if (value < 0n) throw new RangeError('V2Ray returned a negative user traffic counter');
-        const current = counters.get(match[1]) ?? {};
-        current[match[2] === 'uplink' ? 'uploadBytes' : 'downloadBytes'] = value.toString();
-        counters.set(match[1], current);
+        if (match && uuidPattern.test(match[1])) {
+          const value = BigInt(counter.value);
+          if (value < 0n) throw new RangeError('V2Ray returned a negative user traffic counter');
+          const current = counters.get(match[1]) ?? {};
+          current[match[2] === 'uplink' ? 'uploadBytes' : 'downloadBytes'] = value.toString();
+          counters.set(match[1], current);
+        }
       }
       const rows = await listRows();
       const ids = lodash.map(rows, 'id');
@@ -467,16 +568,20 @@ export function createConnectionService({ connections, api, host, grpcHost, http
   async function collectActivity() {
     try {
       const rows = await listRows();
-      await subscriptionActivity.record(lodash.map(rows, row => {
-        const activity = activitySnapshot(row.id);
-        return {
-          id: row.id, lastTrafficAt: activity.lastTrafficAt,
-          connectedSince: activity.lastConnectedSince,
-        };
-      }));
+      await subscriptionActivity.record(
+        lodash.map(rows, (row) => {
+          const activity = activitySnapshot(row.id);
+          return {
+            id: row.id,
+            lastTrafficAt: activity.lastTrafficAt,
+            connectedSince: activity.lastConnectedSince,
+          };
+        }),
+      );
       activityError = null;
     } catch (error) {
-      activityError = 'Subscription activity timestamps could not be saved; check gateway logs. Saved timestamps may be stale.';
+      activityError =
+        'Subscription activity timestamps could not be saved; check gateway logs. Saved timestamps may be stale.';
       logger.warn({ err: error }, 'Subscription activity persistence failed');
     }
     onChange();
@@ -550,7 +655,7 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       return guarded(async () => {
         const { rows, recentDestinations, destinationSummaries } = await databaseListing();
         return {
-          connections: lodash.map(rows, row => {
+          connections: lodash.map(rows, (row) => {
             const connectedIps = listIps(row.id);
             return {
               ...publicConnection(row),
@@ -558,18 +663,29 @@ export function createConnectionService({ connections, api, host, grpcHost, http
               connectedIps,
               savedActivity: subscriptionActivity.snapshot(row.id),
               subscriptionUrl: row.subscriptionToken ? subscriptionUrl(row.subscriptionToken) : null,
-              coreTraffic: coreStats.sampledAt === null ? null : coreCounters.get(row.id) ?? { uploadBytes: '0', downloadBytes: '0' },
+              coreTraffic:
+                coreStats.sampledAt === null
+                  ? null
+                  : (coreCounters.get(row.id) ?? { uploadBytes: '0', downloadBytes: '0' }),
               recentDestinations: recentDestinations.get(row.id),
               destinationSummary: destinationSummaries.get(row.id),
             };
           }),
-          error: lodash.compact([
-            reconciliationError, activityError,
-            grpcErrors.size ? 'Some gRPC credentials could not be synchronized; WebSocket access is unaffected. Check gateway logs.' : null,
-            ...enabledTransports.map(transport => (transportErrors.get(transport).size
-              ? `Some ${extraTransports[transport].label} credentials could not be synchronized; WebSocket access is unaffected. Check gateway logs.`
-              : null)),
-          ]).join(' ') || null,
+          error:
+            lodash
+              .compact([
+                reconciliationError,
+                activityError,
+                grpcErrors.size
+                  ? 'Some gRPC credentials could not be synchronized; WebSocket access is unaffected. Check gateway logs.'
+                  : null,
+                ...enabledTransports.map((transport) =>
+                  transportErrors.get(transport).size
+                    ? `Some ${extraTransports[transport].label} credentials could not be synchronized; WebSocket access is unaffected. Check gateway logs.`
+                    : null,
+                ),
+              ])
+              .join(' ') || null,
           coreStats: { ...coreStats },
           destinationStats: destinationMonitor.status(),
           destinationRetentionHours: destinations.getRetentionHours(),
@@ -584,27 +700,30 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       const query = q.trim().toLowerCase();
       return guarded(async () => {
         const subscriptions = await listRows();
-        const names = new Map(lodash.map(subscriptions, row => [row.id, row.name]));
+        const names = new Map(lodash.map(subscriptions, (row) => [row.id, row.name]));
         const ids = lodash.map(subscriptions, 'id');
         const recentDestinations = await destinations.listMany(ids);
         const summaries = await destinationSummary.summarize(recentDestinations, destinations.getRetentionHours());
         const result = await destinations.search({
           ids,
-          matchingIds: lodash.map(lodash.filter(subscriptions, row => row.name.toLowerCase().includes(query)), 'id'),
+          matchingIds: lodash.map(
+            lodash.filter(subscriptions, (row) => row.name.toLowerCase().includes(query)),
+            'id',
+          ),
           query,
           after,
         });
         const last = lodash.last(result.rows);
         return {
-          destinations: lodash.map(result.rows, row => ({
+          destinations: lodash.map(result.rows, (row) => ({
             subscriptionId: row.connectionId,
             subscriptionName: names.get(row.connectionId),
             domain: row.domain,
             lastSeen: new Date(Number(row.lastSeen)).toISOString(),
           })),
-          nextCursor: result.hasMore ? Buffer.from(JSON.stringify([
-            Number(last.lastSeen), last.connectionId, last.domain,
-          ])).toString('base64url') : null,
+          nextCursor: result.hasMore
+            ? Buffer.from(JSON.stringify([Number(last.lastSeen), last.connectionId, last.domain])).toString('base64url')
+            : null,
           destinationSummaries: lodash.map([...summaries], ([subscriptionId, summary]) => ({
             subscriptionId,
             subscriptionName: names.get(subscriptionId),
@@ -619,14 +738,14 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       return guarded(async () => {
         if (id !== undefined) {
           await find(id);
-          return { ...await trafficUsage.history([id], range), coreStats: { ...coreStats } };
+          return { ...(await trafficUsage.history([id], range)), coreStats: { ...coreStats } };
         }
         const rows = await listRows();
-        const names = new Map(lodash.map(rows, row => [row.id, row.name]));
+        const names = new Map(lodash.map(rows, (row) => [row.id, row.name]));
         const history = await trafficUsage.history(lodash.map(rows, 'id'), range, { breakdown: true });
         return {
           ...history,
-          subscriptions: lodash.map(history.subscriptions, item => ({ ...item, name: names.get(item.id) })),
+          subscriptions: lodash.map(history.subscriptions, (item) => ({ ...item, name: names.get(item.id) })),
           coreStats: { ...coreStats },
         };
       });
@@ -644,8 +763,14 @@ export function createConnectionService({ connections, api, host, grpcHost, http
         validateIpLimit(maxConcurrentIps);
         const token = randomUUID();
         const row = await connections.create({
-          id: randomUUID(), name: normalizedName, credential: randomUUID(), subscriptionTokenHash: tokenHash(token), subscriptionToken: token,
-          enabled: true, syncStatus: 'pending', maxConcurrentIps,
+          id: randomUUID(),
+          name: normalizedName,
+          credential: randomUUID(),
+          subscriptionTokenHash: tokenHash(token),
+          subscriptionToken: token,
+          enabled: true,
+          syncStatus: 'pending',
+          maxConcurrentIps,
         });
         onChange();
         await apply(row);
@@ -654,15 +779,19 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     },
     change(id, action, body) {
       return exclusive(async () => {
-        if (!['pause', 'resume', 'reset', 'subscription', 'delete', 'limits', 'rename', 'reset-stats'].includes(action)) throw createError(400, 'Unknown connection action');
+        if (!['pause', 'resume', 'reset', 'subscription', 'delete', 'limits', 'rename', 'reset-stats'].includes(action))
+          throw createError(400, 'Unknown connection action');
         const changesAuthorization = ['pause', 'resume', 'reset', 'delete', 'limits'].includes(action);
         if (changesAuthorization) blocked.add(id);
         try {
           const row = await find(id);
           const token = ['reset', 'subscription'].includes(action) ? randomUUID() : null;
           if (action === 'reset-stats') {
-            if (!await statsOperation(() => collectStats(id))) {
-              throw createError(503, 'Traffic totals could not be reset; check gateway logs and retry. Previously saved totals are unchanged.');
+            if (!(await statsOperation(() => collectStats(id)))) {
+              throw createError(
+                503,
+                'Traffic totals could not be reset; check gateway logs and retry. Previously saved totals are unchanged.',
+              );
             }
           } else if (action === 'rename') {
             await connections.update(row, { name: subscriptionName(body?.name) });
@@ -677,10 +806,15 @@ export function createConnectionService({ connections, api, host, grpcHost, http
           } else {
             revokeAuthorization(id);
             await connections.update(row, {
-              ...(action === 'reset' ? {
-                credential: randomUUID(), subscriptionTokenHash: tokenHash(token), subscriptionToken: token,
-              } : { enabled: action === 'resume' }),
-              syncStatus: 'pending', syncError: null,
+              ...(action === 'reset'
+                ? {
+                    credential: randomUUID(),
+                    subscriptionTokenHash: tokenHash(token),
+                    subscriptionToken: token,
+                  }
+                : { enabled: action === 'resume' }),
+              syncStatus: 'pending',
+              syncError: null,
             });
             if (action !== 'resume') disconnect(id, `subscription_${action}`);
             onChange();
@@ -718,15 +852,21 @@ export function createConnectionService({ connections, api, host, grpcHost, http
     authorize(path, transport = 'ws') {
       const parsed = parseTunnelPath(path);
       if (!parsed) return null;
-      if (!authorizationReady || stopping) throw createError(503, 'Tunnel authorization is unavailable; awaiting synchronization');
+      if (!authorizationReady || stopping)
+        throw createError(503, 'Tunnel authorization is unavailable; awaiting synchronization');
       const authorization = authorizations.get(parsed.credential);
       if (!authorization || blocked.has(authorization.id)) return null;
       if (transport === 'grpc' && grpcCredentials.get(`${parsed.protocol}:${authorization.id}`) !== parsed.credential) {
         throw createError(503, 'gRPC is awaiting synchronization; use an existing WebSocket profile');
       }
-      if (transportCredentials.has(transport)
-        && transportCredentials.get(transport).get(`${parsed.protocol}:${authorization.id}`) !== parsed.credential) {
-        throw createError(503, `${extraTransports[transport].label} is awaiting synchronization; use an existing WebSocket profile`);
+      if (
+        transportCredentials.has(transport) &&
+        transportCredentials.get(transport).get(`${parsed.protocol}:${authorization.id}`) !== parsed.credential
+      ) {
+        throw createError(
+          503,
+          `${extraTransports[transport].label} is awaiting synchronization; use an existing WebSocket profile`,
+        );
       }
       if (parsed.protocol === 'shadowsocks') {
         const upstreamPort = api.shadowsocksPort(authorization.id, transport);
@@ -745,12 +885,12 @@ export function createConnectionService({ connections, api, host, grpcHost, http
       });
     },
     async subscription(token, client = '') {
-      return authorizedSubscription(token, row => subscriptionContent(row, host, client, grpcHost, transportHosts));
+      return authorizedSubscription(token, (row) => subscriptionContent(row, host, client, grpcHost, transportHosts));
     },
     async subscriptionJson(token) {
-      return authorizedSubscription(token, row => createV2rayNgSubscriptionProfiles(
-        subscriptionClientConfigs(row, host, grpcHost, transportHosts),
-      ));
+      return authorizedSubscription(token, (row) =>
+        createV2rayNgSubscriptionProfiles(subscriptionClientConfigs(row, host, grpcHost, transportHosts)),
+      );
     },
     async subscriptionAccess(token, ip) {
       return guarded(async () => {

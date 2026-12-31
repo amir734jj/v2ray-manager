@@ -17,11 +17,15 @@ export function createGatewayApp({ logger, ...options }) {
   app.enable('case sensitive routing');
   app.use((request, response, next) => {
     response.set(statusHeaders);
-    const host = request.headers.host;
-    const websocketSources = typeof host === 'string' && /^(?:\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::[0-9]{1,5})?$/i.test(host)
-      ? ` ws://${host} wss://${host}` : '';
-    response.set('content-security-policy',
-      `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'${websocketSources}; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+    const { host } = request.headers;
+    const websocketSources =
+      typeof host === 'string' && /^(?:\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::[0-9]{1,5})?$/i.test(host)
+        ? ` ws://${host} wss://${host}`
+        : '';
+    response.set(
+      'content-security-policy',
+      `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'${websocketSources}; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+    );
     next();
   });
   app.use(createSubscriptionsRouter({ tunnels: options.tunnels }));

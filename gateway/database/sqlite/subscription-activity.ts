@@ -2,18 +2,22 @@ import { DataTypes, Op } from 'sequelize';
 import lodash from 'lodash';
 
 export async function createSubscriptionActivity(database) {
-  const Activity = database.define('SubscriptionActivity', {
-    id: { type: DataTypes.UUID, primaryKey: true },
-    lastTrafficAt: { type: DataTypes.STRING(24), allowNull: true },
-    connectedSince: { type: DataTypes.STRING(24), allowNull: true },
-  }, { tableName: 'gateway_subscription_activity', timestamps: false });
+  const Activity = database.define(
+    'SubscriptionActivity',
+    {
+      id: { type: DataTypes.UUID, primaryKey: true },
+      lastTrafficAt: { type: DataTypes.STRING(24), allowNull: true },
+      connectedSince: { type: DataTypes.STRING(24), allowNull: true },
+    },
+    { tableName: 'gateway_subscription_activity', timestamps: false },
+  );
   await Activity.sync();
   const initialRows = await Activity.findAll({ raw: true });
   if (!Array.isArray(initialRows)) throw new TypeError('Invalid saved subscription activity rows');
-  let saved = new Map(lodash.map(initialRows, row => [row.id, row]));
+  let saved = new Map(lodash.map(initialRows, (row) => [row.id, row]));
 
   return {
-    snapshot: id => saved.get(id),
+    snapshot: (id) => saved.get(id),
     entries: () => [...saved],
     async record(observations) {
       if (!Array.isArray(observations)) throw new TypeError('Subscription activity observations must be an array');
@@ -30,17 +34,20 @@ export async function createSubscriptionActivity(database) {
           connectedSince: connectedSince ?? previous?.connectedSince ?? null,
         };
       });
-      const next = new Map(rows.map(row => [row.id, row]));
-      const changed = rows.filter(row => {
+      const next = new Map(rows.map((row) => [row.id, row]));
+      const changed = rows.filter((row) => {
         const previous = saved.get(row.id);
-        return !previous || previous.lastTrafficAt !== row.lastTrafficAt || previous.connectedSince !== row.connectedSince;
+        return (
+          !previous || previous.lastTrafficAt !== row.lastTrafficAt || previous.connectedSince !== row.connectedSince
+        );
       });
-      const removed = [...saved.keys()].filter(id => !next.has(id));
+      const removed = [...saved.keys()].filter((id) => !next.has(id));
       if (!changed.length && !removed.length) return;
-      await database.transaction(async transaction => {
+      await database.transaction(async (transaction) => {
         if (changed.length) {
           await Activity.bulkCreate(changed, {
-            updateOnDuplicate: ['lastTrafficAt', 'connectedSince'], transaction,
+            updateOnDuplicate: ['lastTrafficAt', 'connectedSince'],
+            transaction,
           });
         }
         if (removed.length) await Activity.destroy({ where: { id: { [Op.in]: removed } }, transaction });

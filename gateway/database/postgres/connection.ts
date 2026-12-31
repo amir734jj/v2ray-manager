@@ -10,7 +10,12 @@ export async function createDatabase(url) {
   const database = new Sequelize(url, {
     dialect: 'postgres',
     logging: false,
-    pool: { max: 2, min: 0, acquire: 5000, idle: 30000 },
+    pool: {
+      max: 2,
+      min: 0,
+      acquire: 5000,
+      idle: 30000,
+    },
     dialectOptions: {
       connectionTimeoutMillis: 5000,
       statement_timeout: 5000,

@@ -5,9 +5,12 @@ export function createDestinationSummary({ logger, classify }) {
     const fullGroups = [...destinations].map(([id, rows]) => [id, rows ?? []]);
     const signatureGroups = [...destinations].map(([id, rows]) => [
       id,
-      (rows ?? []).map(row => String(row.domain ?? '').toLowerCase()).sort(),
+      (rows ?? []).map((row) => String(row.domain ?? '').toLowerCase()).sort(),
     ]);
-    const signature = JSON.stringify([retentionHours, signatureGroups.sort((left, right) => left[0].localeCompare(right[0]))]);
+    const signature = JSON.stringify([
+      retentionHours,
+      signatureGroups.sort((left, right) => left[0].localeCompare(right[0])),
+    ]);
     if (cache.has(signature)) return cache.get(signature);
     let result;
     try {

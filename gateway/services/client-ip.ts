@@ -6,12 +6,28 @@ import { normalizeIp } from './blocklist.ts';
 
 // https://www.cloudflare.com/ips/
 const isCloudflare = proxyaddr.compile([
-  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
-  '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
-  '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
-  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22', '2400:cb00::/32',
-  '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
-  '2a06:98c0::/29', '2c0f:f248::/32',
+  '173.245.48.0/20',
+  '103.21.244.0/22',
+  '103.22.200.0/22',
+  '103.31.4.0/22',
+  '141.101.64.0/18',
+  '108.162.192.0/18',
+  '190.93.240.0/20',
+  '188.114.96.0/20',
+  '197.234.240.0/22',
+  '198.41.128.0/17',
+  '162.158.0.0/15',
+  '104.16.0.0/13',
+  '104.24.0.0/14',
+  '172.64.0.0/13',
+  '131.0.72.0/22',
+  '2400:cb00::/32',
+  '2606:4700::/32',
+  '2803:f800::/32',
+  '2405:b500::/32',
+  '2405:8100::/32',
+  '2a06:98c0::/29',
+  '2c0f:f248::/32',
 ]);
 const isPrivateProxy = proxyaddr.compile('uniquelocal');
 const trustNone = proxyaddr.compile([]);
@@ -29,21 +45,23 @@ export async function discoverTrustedProxies(logger) {
   async function refresh() {
     let records;
     try {
-      records = (await Promise.all(proxyHosts.map(host => dns.lookup(host, { all: true })))).flat();
+      records = (await Promise.all(proxyHosts.map((host) => dns.lookup(host, { all: true })))).flat();
     } catch (error) {
-      if (!['ENOTFOUND', 'ENODATA', 'EAI_AGAIN', 'ESERVFAIL', 'ETIMEOUT', 'ECONNREFUSED'].includes(error.code)) throw error;
+      if (!['ENOTFOUND', 'ENODATA', 'EAI_AGAIN', 'ESERVFAIL', 'ETIMEOUT', 'ECONNREFUSED'].includes(error.code))
+        throw error;
       if (stopped) return;
       trustProxy = trustNone;
       if (previousState !== error.code) {
-        logger.warn({ proxyHosts, errorCode: error.code },
-          'Reverse proxy discovery unavailable; forwarded IP headers are ignored until Docker DNS recovers');
+        logger.warn(
+          { proxyHosts, errorCode: error.code },
+          'Reverse proxy discovery unavailable; forwarded IP headers are ignored until Docker DNS recovers',
+        );
       }
       previousState = error.code;
       return;
     }
     if (stopped) return;
-    const addresses = [...new Set(records.map(record => normalizeIp(record.address)))]
-      .filter(isPrivateProxy).sort();
+    const addresses = [...new Set(records.map((record) => normalizeIp(record.address)))].filter(isPrivateProxy).sort();
     trustProxy = proxyaddr.compile(addresses);
     const state = addresses.join(',');
     if (previousState !== state) {
@@ -55,14 +73,16 @@ export async function discoverTrustedProxies(logger) {
 
   function schedule() {
     timer = setTimeout(() => {
-      refresh().catch(error => {
-        if (stopped) return;
-        trustProxy = trustNone;
-        previousState = undefined;
-        logger.error({ err: error }, 'Reverse proxy discovery failed unexpectedly; forwarded IP headers are ignored');
-      }).finally(() => {
-        if (!stopped) schedule();
-      });
+      refresh()
+        .catch((error) => {
+          if (stopped) return;
+          trustProxy = trustNone;
+          previousState = undefined;
+          logger.error({ err: error }, 'Reverse proxy discovery failed unexpectedly; forwarded IP headers are ignored');
+        })
+        .finally(() => {
+          if (!stopped) schedule();
+        });
     }, 30000);
     timer.unref();
   }
@@ -70,7 +90,7 @@ export async function discoverTrustedProxies(logger) {
   await refresh();
   schedule();
   return {
-    trustProxy: address => trustProxy(address),
+    trustProxy: (address) => trustProxy(address),
     close() {
       stopped = true;
       clearTimeout(timer);
@@ -87,14 +107,19 @@ export function clientAddress(request, { trustProxy = trustNone, trustCloudflare
   let ip = request.socket.remoteAddress ? normalizeIp(request.socket.remoteAddress) : null;
   if (ip && trustProxy(ip) && headers['x-forwarded-for'] !== undefined) {
     const value = headers['x-forwarded-for'];
-    const chain = lodash.isString(value) ? value.split(',').map(address => address.trim()) : [];
-    if (!chain.length || chain.some(address => !validIp(address))) {
+    const chain = lodash.isString(value) ? value.split(',').map((address) => address.trim()) : [];
+    if (!chain.length || chain.some((address) => !validIp(address))) {
       logger.warn('Gateway connection metadata: invalid X-Forwarded-For ignored');
     } else {
-      ip = normalizeIp(proxyaddr({
-        socket: request.socket,
-        headers: { 'x-forwarded-for': chain.join(',') },
-      }, trustProxy));
+      ip = normalizeIp(
+        proxyaddr(
+          {
+            socket: request.socket,
+            headers: { 'x-forwarded-for': chain.join(',') },
+          },
+          trustProxy,
+        ),
+      );
     }
   }
   let country = null;

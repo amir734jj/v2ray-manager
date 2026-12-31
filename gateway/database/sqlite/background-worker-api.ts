@@ -163,7 +163,12 @@ export type BackgroundWorkerApi = {
   init(): Promise<WorkerResult<InitialState>>;
   subscribe(callback: (event: BackgroundWorkerEvent) => void): void;
   enqueue(sample: TrafficSample, counters: TrafficCounterEntries, ids: string[]): void;
-  record(sample: TrafficSample, counters: TrafficCounterEntries, ids: string[], resetId?: string): Promise<WorkerResult<TrafficSnapshot>>;
+  record(
+    sample: TrafficSample,
+    counters: TrafficCounterEntries,
+    ids: string[],
+    resetId?: string,
+  ): Promise<WorkerResult<TrafficSnapshot>>;
   removeTraffic(id: string): Promise<WorkerResult<TrafficSnapshot>>;
   history(ids: string[], range: string, options?: { breakdown?: boolean }): Promise<WorkerResult<TrafficHistoryResult>>;
   recordResourceSample(sample: ResourceSample): Promise<WorkerResult<void>>;
@@ -175,7 +180,10 @@ export type BackgroundWorkerApi = {
   searchDestinations(options: DestinationSearchOptions): Promise<WorkerResult<DestinationSearchResult>>;
   removeDestinations(subscriptionId: string): Promise<WorkerResult<void>>;
   setDestinationsRetention(hours: number): Promise<WorkerResult<number>>;
-  summarize(groups: [string, { domain?: string }[]][], retentionHours: number): Promise<WorkerResult<DestinationSummaries>>;
+  summarize(
+    groups: [string, { domain?: string }[]][],
+    retentionHours: number,
+  ): Promise<WorkerResult<DestinationSummaries>>;
   formatConnectionSnapshot(snapshot: ConnectionSnapshotPayload): Promise<WorkerResult<string>>;
   close(): Promise<WorkerResult<void>>;
 };
