@@ -319,8 +319,8 @@ function ConnectionType({ protocol, transport }) {
   );
 }
 
-function StatusContent({ user, subscriptionResource }) {
-  const { data: status, error: refreshError, loading, refresh, lastUpdatedAt } = useResource('/api/status.tson');
+function StatusContent({ user, subscriptionResource = null }) {
+  const { data: status, error: refreshError, loading, refresh, lastUpdatedAt } = useResource('/api/status.json');
   const [expandedIp, setExpandedIp] = useState(new URLSearchParams(window.location.search).get('client'));
   const [showHistory, setShowHistory] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -530,11 +530,9 @@ function StatusContent({ user, subscriptionResource }) {
           </h2>
           {status.clientDetails.omitted > 0 && (
             <div class="alert alert-warning" role="status">
-              Showing details for {status.clientDetails.shown} of
-              {status.totals.active} open sockets (limit
-              {status.clientDetails.limit}
-              ). {status.clientDetails.omitted} sockets are omitted from IP groups; protocol and country totals still
-              include every socket.
+              Showing details for {status.clientDetails.shown} of {status.totals.active} open sockets (limit{' '}
+              {status.clientDetails.limit}). {status.clientDetails.omitted} sockets are omitted from IP groups; protocol
+              and country totals still include every socket.
             </div>
           )}
           <p class="text-body-secondary">
@@ -747,10 +745,9 @@ function StatusContent({ user, subscriptionResource }) {
           <Counters rows={status.countries} countries />
           <footer class="mt-4 small text-body-secondary">
             <p>
-              Started
-              <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime
-              <span class="font-monospace">{status.uptimeSeconds}s</span> -
-              <a href="/api/status.tson" data-native>
+              Started <time dateTime={status.startedAt}>{status.startedAt}</time> - Uptime{' '}
+              <span class="font-monospace">{status.uptimeSeconds}s</span> -{' '}
+              <a href="/api/status.json" data-native>
                 JSON snapshot
               </a>
             </p>

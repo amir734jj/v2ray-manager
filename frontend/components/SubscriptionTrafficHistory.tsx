@@ -421,7 +421,7 @@ export default function SubscriptionTrafficHistory({ connectionId, name, timeZon
         )}
       </div>
       <p class="small text-body-secondary">
-        Authenticated V2Ray usage in 10-minute UTC intervals, not gateway throughput. Times are shown in
+        Authenticated V2Ray usage in 10-minute UTC intervals, not gateway throughput. Times are shown in{' '}
         {timeDisplay.label}. The current interval is incomplete. Older hourly totals remain at their original
         timestamps. Lines connect recorded samples across gaps; missing values remain unknown. Recorded intervals with
         no traffic are zero. The graph refreshes every 30 seconds.

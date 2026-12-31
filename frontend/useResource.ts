@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { RealtimeContext } from '.';
 
 const resources = {
-  '/api/status.tson': REALTIME_RESOURCE.STATUS,
+  '/api/status.json': REALTIME_RESOURCE.STATUS,
   '/api/users': REALTIME_RESOURCE.USERS,
   '/api/connections': REALTIME_RESOURCE.CONNECTIONS,
 };

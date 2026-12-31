@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Request, RequestHandler, Response } from 'express';
+import type { RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import type { TrustProxy } from '../services';
 import { parseTunnelPath, serveAccessNotice } from './index.ts';
@@ -57,6 +57,6 @@ export function createGatewayHandler({
       response.end('Shared tunnel paths are disabled\n');
       return;
     }
-    app(request as unknown as Request, response as unknown as Response, () => {});
+    (app as unknown as (request: IncomingMessage, response: ServerResponse) => void)(request, response);
   };
 }

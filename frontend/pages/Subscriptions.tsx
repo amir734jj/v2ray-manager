@@ -5,7 +5,7 @@ import { COLLECTION_STATUS, CONNECTION_ACTION, DESTINATION_SUMMARY_STATUS } from
 import { api, errorMessage, formatDateTime, useResource } from '..';
 import { SubscriptionDownloads, SubscriptionTrafficHistory, TrafficRate } from '../components';
 
-function Timestamp({ value, empty }) {
+function Timestamp({ value, empty = '' }) {
   return value ? <time dateTime={value}>{formatDateTime(value)}</time> : empty;
 }
 
@@ -125,7 +125,7 @@ function SubscriptionList() {
   const [name, setName] = useState('');
   const [maxConcurrentIps, setMaxConcurrentIps] = useState('0');
 
-  async function perform(path, body) {
+  async function perform(path, body = undefined) {
     setBusy(true);
     setError('');
     try {
@@ -282,14 +282,13 @@ function SubscriptionList() {
                       {connection.name}
                     </h2>
                     <div class="small text-body-secondary">
-                      Created
-                      <Timestamp value={connection.createdAt} />
+                      Created <Timestamp value={connection.createdAt} />
                     </div>
                   </div>
                   <div class="d-flex flex-wrap gap-2">
                     <ConnectionStatusBadge connection={connection} refreshError={refreshError} />
                     <span class="badge text-bg-secondary">
-                      {connection.enabled ? 'Enabled' : 'Paused'} /{connection.syncStatus}
+                      {`${connection.enabled ? 'Enabled' : 'Paused'} / ${connection.syncStatus}`}
                     </span>
                   </div>
                 </div>

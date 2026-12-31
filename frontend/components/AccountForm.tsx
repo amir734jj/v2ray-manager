@@ -7,7 +7,13 @@ function submitLabel(busy, registering) {
   return registering ? 'Register' : 'Log in';
 }
 
-export default function AccountForm({ registering, onSuccess, notice }) {
+type AccountFormProps = {
+  registering: boolean;
+  onSuccess: (account: { active: boolean }) => void;
+  notice: string;
+};
+
+export default function AccountForm({ registering, onSuccess, notice }: AccountFormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 

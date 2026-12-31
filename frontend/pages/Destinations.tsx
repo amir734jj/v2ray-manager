@@ -339,8 +339,7 @@ function DestinationList() {
                                   </Fragment>
                                 ),
                               )}{' '}
-                              —{summary.domainCount} domains in
-                              {summary.retentionHours} hours
+                              —{summary.domainCount} domains in {summary.retentionHours} hours
                             </p>
                           )}
                         </div>
@@ -404,8 +403,7 @@ function DestinationList() {
             Previous
           </button>
           <span aria-live="polite">
-            Page
-            {search.cursors.length}
+            Page {search.cursors.length}
             {data ? ` (${data.destinations.length} rows)` : ''}
           </span>
           <button

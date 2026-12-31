@@ -4,7 +4,7 @@ import { api, errorMessage, useResource } from '..';
 import { Table } from '../components';
 
 export default function BlockedIps({ user }) {
-  const { data: status, error: refreshError, loading, refresh } = useResource('/api/status.tson');
+  const { data: status, error: refreshError, loading, refresh } = useResource('/api/status.json');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 

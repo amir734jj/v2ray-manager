@@ -39,7 +39,7 @@ function Download({ label, value, qr, filename, config = null, jsonUrl = '' }) {
         {config && (
           <a
             class="btn btn-sm btn-outline-primary"
-            download={`${filename}.tson`}
+            download={`${filename}.json`}
             href={`data:application/json;charset=utf-8,${encodeURIComponent(`${JSON.stringify(config, null, 2)}\n`)}`}
           >
             Download JSON
@@ -167,7 +167,7 @@ export default function SubscriptionDownloads({ connection }) {
             {combinedConfig && (
               <a
                 class="btn btn-sm btn-outline-primary justify-self-start"
-                download="client.tson"
+                download="client.json"
                 href={`data:application/json;charset=utf-8,${encodeURIComponent(`${JSON.stringify(combinedConfig, null, 2)}\n`)}`}
               >
                 Download combined JSON

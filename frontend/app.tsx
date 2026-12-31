@@ -1,6 +1,6 @@
-import { render } from 'preact';
+import { render, type VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import Router, { route } from 'preact-router';
+import Router, { route, type RoutableProps } from 'preact-router';
 import { Link } from 'preact-router/match';
 import { io } from 'socket.io-client';
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -12,14 +12,16 @@ import { api, errorMessage, RealtimeContext } from '.';
 import { Navbar } from './components';
 import { BlockedIps, Destinations, Login, Register, Status, Subscriptions, Users } from './pages';
 
-function Protected({ user, children }) {
+type GuardProps = { user: unknown; children: VNode } & RoutableProps;
+
+function Protected({ user, children }: GuardProps) {
   useEffect(() => {
     if (!user) route('/login', true);
   }, [user]);
   return user ? children : <p role="status">Redirecting to login...</p>;
 }
 
-function PublicOnly({ user, children }) {
+function PublicOnly({ user, children }: GuardProps) {
   useEffect(() => {
     if (user) route('/', true);
   }, [user]);

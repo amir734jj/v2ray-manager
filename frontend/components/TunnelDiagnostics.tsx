@@ -135,7 +135,7 @@ export default function TunnelDiagnostics({ status, connections, lastUpdatedAt, 
             {diagnostics.lastEventLoopDelay && (
               <p class="small">
                 Last observed gateway event-loop delay:{' '}
-                <strong class="font-monospace">{diagnostics.lastEventLoopDelay.lagMs.toFixed(1)} ms</strong> at
+                <strong class="font-monospace">{diagnostics.lastEventLoopDelay.lagMs.toFixed(1)} ms</strong> at{' '}
                 <Timestamp value={diagnostics.lastEventLoopDelay.observedAt} />. This is a historical observation, not a
                 current health verdict.
               </p>

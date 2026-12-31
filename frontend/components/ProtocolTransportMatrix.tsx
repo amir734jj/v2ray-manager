@@ -33,7 +33,7 @@ function CombinationContent({ inUse, names }) {
 
 export default function ProtocolTransportMatrix({
   activeProtocolTransports = [],
-  subscriptionName,
+  subscriptionName = '',
   title = 'Protocol / transport usage',
 }) {
   const usersByCombination = new Map();

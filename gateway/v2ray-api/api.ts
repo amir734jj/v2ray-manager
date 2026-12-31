@@ -493,7 +493,8 @@ export function createV2rayApi(address: string | undefined) {
       const before = await getSysStats({});
       const beforeEnd = DateTime.now().toMillis();
       const response = await queryStats({ pattern: 'user>>>connection-', reset: false });
-      if (!lodash.isArray(response.stat)) throw new TypeError('V2Ray returned invalid traffic counters');
+      const stats = response.stat ?? [];
+      if (!lodash.isArray(stats)) throw new TypeError('V2Ray returned invalid traffic counters');
       const afterStart = DateTime.now().toMillis();
       const after = await getSysStats({});
       const afterEnd = DateTime.now().toMillis();
@@ -513,7 +514,7 @@ export function createV2rayApi(address: string | undefined) {
           allocBytes: statBytes(after.alloc),
           sysBytes: statBytes(after.sys),
         },
-        counters: lodash.map(response.stat, (counter) => ({ name: counter.name, value: counter.value.toString() })),
+        counters: lodash.map(stats, (counter) => ({ name: counter.name, value: counter.value.toString() })),
       };
     },
     close() {

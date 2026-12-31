@@ -118,11 +118,8 @@ export function createHttpUpgradeGateway({
         headers: { host: request.headers.host ?? upstreamHost, connection: 'Upgrade', upgrade: 'websocket' },
       });
       activeConnection.diagnostics?.request(upstreamRequest);
-      const meter = traffic?.get(tunnel.protocol);
       upstreamRequest.once('socket', (upstreamSocket) => {
         upstream = upstreamSocket;
-        const measurement = meter?.track(upstreamSocket, 0, true);
-        if (meter && measurement && measurements) measurements.set(activeConnection, measurement);
       });
       timer = setTimeout(
         () =>
