@@ -13,6 +13,7 @@
     "lint": "eslint gateway frontend",
     "lint:fix": "eslint gateway frontend --fix",
     "format": "prettier --write \"gateway/**/*.ts\" \"frontend/**/*.{ts,tsx}\"",
+    "v2ray:config": "node v2ray/render-server-config.mjs gateway/config/static.yaml v2ray/templates/server.template.json v2ray-all/server.json",
     "clean": "rm -f v2ray-all/server.json v2ray-all/client.json && rm -rf vless vmess trojan shadowsocks && mkdir vless vmess trojan shadowsocks && echo Cleaned."
   },
   "devDependencies": {

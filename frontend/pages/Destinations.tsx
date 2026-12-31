@@ -21,7 +21,8 @@ const CATEGORY_COLORS: Record<string, string> = {
   shopping: '#da6ea8',
   productivity: '#808ef3',
   'software and development': '#3aaca8',
-  'cdn and infrastructure': '#e1773b',
+  'content delivery networks (cdn)': '#e1773b',
+  'dns and network tools': '#8fa8c8',
   'cloud services': '#c7c2ff',
   advertising: '#a29e00',
   'analytics and telemetry': '#ce8700',
@@ -64,11 +65,17 @@ function categoryColor(name: string): string {
   return `hsl(${hue} 65% 68%)`;
 }
 
+const CATEGORY_ACRONYMS = new Set(['ai', 'cdn', 'dns']);
+
 function categoryLabel(name: string): string {
   if (name === OTHER_CATEGORY) return 'Other / unclassified';
-  const [first, ...rest] = name.split(' ');
-  const firstLabel = first === 'cdn' ? 'CDN' : `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
-  return [firstLabel, ...rest].join(' ');
+  return lodash
+    .map(name.split(' '), (word, index) => {
+      const bare = word.replace(/^\(|\)$/g, '');
+      if (CATEGORY_ACRONYMS.has(bare)) return word.replace(bare, bare.toUpperCase());
+      return index === 0 ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word;
+    })
+    .join(' ');
 }
 
 function orderedCategories(summary: DestinationSummary): DestinationCategory[] {

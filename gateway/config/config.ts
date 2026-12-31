@@ -1,11 +1,7 @@
 import lodash from 'lodash';
+import { staticConfig } from './static.ts';
 
-const gatewayPortDefaults = {
-  GATEWAY_PORT: 53217,
-  GATEWAY_GRPC_PORT: 53222,
-  GATEWAY_HTTPUPGRADE_PORT: 53231,
-  GATEWAY_XHTTP_PORT: 53233,
-};
+const gatewayPortDefaults = staticConfig.gateway.ports;
 
 export type GatewayPortName = keyof typeof gatewayPortDefaults;
 

@@ -24,7 +24,6 @@ services:
       - V2RAY_GRPC_HOST=${V2RAY_GRPC_HOST:-grpc.hesamian.com}
       - V2RAY_HTTPUPGRADE_HOST=${V2RAY_HTTPUPGRADE_HOST-http-upgrade.hesamian.com}
       - V2RAY_XHTTP_HOST=${V2RAY_XHTTP_HOST:-xhttp.hesamian.com}
-      - V2RAY_API_ADDRESS=v2ray:10085
     volumes:
       - gateway-metrics:/data/metrics
     depends_on:
@@ -68,19 +67,11 @@ services:
     restart: always
     environment:
       - V2RAY_DNS_SERVER=${V2RAY_DNS_SERVER:-}
-    expose:
-      - "53217"
-      - "53218"
-      - "53219"
-      - "53221"
-      - "53223"
-      - "53224"
-      - "53225"
-      - "53226"
-      - "53227"
-      - "10085"
+    # V2Ray inbound ports are defined once in gateway/config/static.yaml and
+    # rendered into /etc/v2ray/server.json by the image; `expose` is not needed
+    # because containers on the compose network can reach any listening port.
     healthcheck:
-      test: ["CMD-SHELL", "kill -0 1 || exit 1; for port in 53217 53218 53219 53221 53223 53224 10085; do netstat -lnt | grep -qE \":$$port[[:space:]].*LISTEN\" || exit 1; done"]
+      test: ["CMD-SHELL", "/bin/sh /etc/v2ray/healthcheck.sh"]
       interval: 30s
       timeout: 5s
       retries: 3

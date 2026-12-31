@@ -1,1 +1,2 @@
 v2ray/entrypoint.sh text eol=lf
+v2ray/healthcheck.sh text eol=lf

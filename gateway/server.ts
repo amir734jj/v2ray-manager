@@ -2,7 +2,7 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import type { Http2Server } from 'node:http2';
 import lodash from 'lodash';
 import { createGatewayApp } from './index.ts';
-import { readGatewayPort } from './config';
+import { readGatewayPort, staticConfig } from './config';
 import { loadGatewayEnv } from './schema';
 import { createDatabase, createResourceHistory } from './database';
 import { createGatewayProxy, type GatewayProxy } from './proxy';
@@ -75,9 +75,9 @@ try {
     upstreamHost,
     ports: {
       ...protocolPorts,
-      [PROTOCOL.VLESS]: process.env.V2RAY_VLESS_PORT ?? '53217',
-      [PROTOCOL.VMESS]: process.env.V2RAY_VMESS_PORT ?? '53218',
-      [PROTOCOL.TROJAN]: process.env.V2RAY_TROJAN_PORT ?? '53219',
+      [PROTOCOL.VLESS]: process.env.V2RAY_VLESS_PORT ?? staticConfig.upstream.ports.ws[PROTOCOL.VLESS],
+      [PROTOCOL.VMESS]: process.env.V2RAY_VMESS_PORT ?? staticConfig.upstream.ports.ws[PROTOCOL.VMESS],
+      [PROTOCOL.TROJAN]: process.env.V2RAY_TROJAN_PORT ?? staticConfig.upstream.ports.ws[PROTOCOL.TROJAN],
     },
     blocklist: storedBlocklist,
     logger,
@@ -90,7 +90,7 @@ try {
   });
   tunnels = createConnectionService({
     connections,
-    api: createV2rayApi(process.env.V2RAY_API_ADDRESS ?? `${upstreamHost}:10085`),
+    api: createV2rayApi(process.env.V2RAY_API_ADDRESS ?? `${upstreamHost}:${staticConfig.upstream.apiPort}`),
     host: process.env.V2RAY_HOST,
     grpcHost,
     httpUpgradeHost,

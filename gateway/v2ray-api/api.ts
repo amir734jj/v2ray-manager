@@ -4,6 +4,7 @@ import lodash from 'lodash';
 import { DateTime } from 'luxon';
 import { fileURLToPath } from 'node:url';
 import { PROTOCOL, TRANSPORT } from '../shared';
+import { staticConfig } from '../config';
 import { protocolPorts, protocols, grpcProtocolPorts, httpUpgradeProtocolPorts, xhttpProtocolPorts } from '../services';
 import { V2RayTypes, type V2RayType } from './index.ts';
 
@@ -54,14 +55,14 @@ type StatsPackage = Record<string, ProtoMessageType> & { StatsService: ServiceCl
 type LoggerPackage = Record<string, ProtoMessageType> & { LoggerService: ServiceClientCtor<LoggerClient> };
 
 const loaderOptions = { keepCase: false, longs: String, enums: String, oneofs: true };
-function loadPackage<T>(file: string, ...path: string[]): T {
+async function loadPackage<T>(file: string, ...path: string[]): Promise<T> {
   let current: unknown = grpc.loadPackageDefinition(
-    protoLoader.loadSync(fileURLToPath(new URL(file, import.meta.url)), loaderOptions),
+    await protoLoader.load(fileURLToPath(new URL(file, import.meta.url)), loaderOptions),
   );
   for (const part of path) current = (current as Record<string, unknown>)[part];
   return current as T;
 }
-const handlerPackage = loadPackage<HandlerPackage>(
+const handlerPackage = await loadPackage<HandlerPackage>(
   './v2ray-handler.proto',
   'v2ray',
   'core',
@@ -69,8 +70,8 @@ const handlerPackage = loadPackage<HandlerPackage>(
   'proxyman',
   'command',
 );
-const statsPackage = loadPackage<StatsPackage>('./v2ray-stats.proto', 'v2ray', 'core', 'app', 'stats', 'command');
-const loggerPackage = loadPackage<LoggerPackage>('./v2ray-logger.proto', 'v2ray', 'core', 'app', 'log', 'command');
+const statsPackage = await loadPackage<StatsPackage>('./v2ray-stats.proto', 'v2ray', 'core', 'app', 'stats', 'command');
+const loggerPackage = await loadPackage<LoggerPackage>('./v2ray-logger.proto', 'v2ray', 'core', 'app', 'log', 'command');
 const statBytes = (value: unknown): number | null => {
   if (value === null || value === undefined) return null;
   const bytes = Number(String(value));
@@ -97,13 +98,13 @@ type HttpTransportConfig = {
 const httpTransports: Record<string, HttpTransportConfig> = {
   [TRANSPORT.HTTPUPGRADE]: {
     ports: httpUpgradeProtocolPorts,
-    shadowsocksPorts: { from: 54000, to: 57000 },
+    shadowsocksPorts: staticConfig.upstream.shadowsocksPorts.httpupgrade,
     protocolName: TRANSPORT.HTTPUPGRADE,
     settings: (path: string) => typedMessage(V2RayTypes.httpUpgradeConfig, { path }),
   },
   [TRANSPORT.XHTTP]: {
     ports: xhttpProtocolPorts,
-    shadowsocksPorts: { from: 57000, to: 60000 },
+    shadowsocksPorts: staticConfig.upstream.shadowsocksPorts.xhttp,
     protocolName: 'tcp',
   },
 };
@@ -230,10 +231,13 @@ export function createV2rayApi(address: string | undefined) {
     if (state?.applied && state.credential === connection.credential) return;
     if (!state) {
       const used = new Set(lodash.map(Array.from(states.values()), (item) => item.port));
-      let port = transport === TRANSPORT.GRPC ? 11000 : 20000;
-      const limit = transport === TRANSPORT.GRPC ? 20000 : protocolPorts[PROTOCOL.VLESS];
-      while (used.has(port) && port < limit) port += 1;
-      if (port >= limit) throw new Error(`No private Shadowsocks ${transport} inbound ports available`);
+      const range =
+        transport === TRANSPORT.GRPC
+          ? staticConfig.upstream.shadowsocksPorts.grpc
+          : staticConfig.upstream.shadowsocksPorts.ws;
+      let port = range.from;
+      while (used.has(port) && port < range.to) port += 1;
+      if (port >= range.to) throw new Error(`No private Shadowsocks ${transport} inbound ports available`);
       state = { port, applied: false };
       states.set(connection.id, state);
     }

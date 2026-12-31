@@ -1,0 +1,97 @@
+# Static gateway configuration shared by the gateway process and the generated
+# V2Ray server configuration (see v2ray/render-server-config.mjs).
+#
+# The GATEWAY_* listener ports can still be overridden by environment variables
+# of the same name (docker-compose.yaml does this).
+
+gateway:
+  ports:
+    GATEWAY_PORT: 53217
+    GATEWAY_GRPC_PORT: 53222
+    GATEWAY_HTTPUPGRADE_PORT: 53231
+    GATEWAY_XHTTP_PORT: 53233
+
+upstream:
+  # V2Ray inbound ports that tunnels are forwarded to. The keys match the
+  # V2Ray protocol and transport names.
+  ports:
+    ws:
+      vless: 53217
+      vmess: 53218
+      trojan: 53219
+      shadowsocks: 53220
+    grpc:
+      vless: 53221
+      vmess: 53223
+      trojan: 53224
+    httpupgrade:
+      vless: 53225
+      vmess: 53226
+      trojan: 53227
+    xhttp:
+      vless: 53234
+      vmess: 53235
+      trojan: 53236
+  # Port ranges for the per-connection Shadowsocks inbounds created through the
+  # V2Ray management API. Keep these clear of the inbound ports above.
+  shadowsocksPorts:
+    ws: { from: 20000, to: 53217 }
+    grpc: { from: 11000, to: 20000 }
+    httpupgrade: { from: 54000, to: 57000 }
+    xhttp: { from: 57000, to: 60000 }
+  # V2Ray management API (`HandlerService`, `StatsService`, `LoggerService`).
+  apiPort: 10085
+
+client:
+  # Local SOCKS inbound written into generated client configurations.
+  localAddress: 127.0.0.1
+  localPort: 10808
+  # Public TLS port used in generated client outbounds and subscription links.
+  remotePort: 443
+
+dns:
+  tag: proxy-dns
+  servers:
+    - 1.1.1.1
+    - 8.8.8.8
+
+shadowsocks:
+  method: aes-256-gcm
+
+streaming:
+  httpUpgradeAlpn: http/1.1
+  tcpKeepAlive:
+    idleSeconds: 60
+    intervalSeconds: 60
+
+proxy:
+  # Docker DNS names of the reverse proxy in front of the gateway.
+  hosts:
+    - coolify-proxy
+  # Cloudflare edge ranges (https://www.cloudflare.com/ips/) trusted for
+  # CF-Connecting-IP / CF-IPCountry headers.
+  cloudflareRanges:
+    - 173.245.48.0/20
+    - 103.21.244.0/22
+    - 103.22.200.0/22
+    - 103.31.4.0/22
+    - 141.101.64.0/18
+    - 108.162.192.0/18
+    - 190.93.240.0/20
+    - 188.114.96.0/20
+    - 197.234.240.0/22
+    - 198.41.128.0/17
+    - 162.158.0.0/15
+    - 104.16.0.0/13
+    - 104.24.0.0/14
+    - 172.64.0.0/13
+    - 131.0.72.0/22
+    - 2400:cb00::/32
+    - 2606:4700::/32
+    - 2803:f800::/32
+    - 2405:b500::/32
+    - 2405:8100::/32
+    - 2a06:98c0::/29
+    - 2c0f:f248::/32
+  # How often to re-resolve the reverse proxy hosts above (seconds).
+  discoveryIntervalSeconds: 30

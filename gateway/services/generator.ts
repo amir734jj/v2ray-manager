@@ -1,5 +1,6 @@
 import { createOutbound, createConnectionUrl } from 'v2ray-tools';
 import lodash from 'lodash';
+import { staticConfig } from '../config';
 import { ALPN, PROTOCOL, TRANSPORT, XHTTP_MODE, XHTTP_MODES } from '../shared';
 
 export type V2RayWsSettings = { path?: string; headers?: Record<string, string> };
@@ -69,24 +70,21 @@ export type V2RayClientOptions = {
 export type ConnectionIdentity = { id: string; credential: string };
 export type GeneratedProfile = { link: string; config: V2RayConfig };
 
-export const protocolPorts = {
-  [PROTOCOL.VLESS]: 53217,
-  [PROTOCOL.VMESS]: 53218,
-  [PROTOCOL.TROJAN]: 53219,
-  [PROTOCOL.SHADOWSOCKS]: 53220,
-};
+export const protocolPorts = staticConfig.upstream.ports.ws;
 export const protocols: string[] = Object.values(PROTOCOL);
-export const shadowsocksMethod = 'aes-256-gcm';
-export const grpcProtocolPorts = { [PROTOCOL.VLESS]: 53221, [PROTOCOL.VMESS]: 53223, [PROTOCOL.TROJAN]: 53224 };
-export const httpUpgradeProtocolPorts = {
-  [PROTOCOL.VLESS]: 53225,
-  [PROTOCOL.VMESS]: 53226,
-  [PROTOCOL.TROJAN]: 53227,
+export const shadowsocksMethod = staticConfig.shadowsocks.method;
+export const grpcProtocolPorts = staticConfig.upstream.ports.grpc;
+export const httpUpgradeProtocolPorts = staticConfig.upstream.ports.httpupgrade;
+export const xhttpProtocolPorts = staticConfig.upstream.ports.xhttp;
+const dnsAddresses = staticConfig.dns.servers;
+const clientDnsTag = staticConfig.dns.tag;
+const pilotTcpKeepAlive = {
+  tcpKeepAliveIdle: staticConfig.streaming.tcpKeepAlive.idleSeconds,
+  tcpKeepAliveInterval: staticConfig.streaming.tcpKeepAlive.intervalSeconds,
 };
-export const xhttpProtocolPorts = { [PROTOCOL.VLESS]: 53234, [PROTOCOL.VMESS]: 53235, [PROTOCOL.TROJAN]: 53236 };
-const dnsAddresses = ['1.1.1.1', '8.8.8.8'];
-const clientDnsTag = 'proxy-dns';
-const pilotTcpKeepAlive = { tcpKeepAliveIdle: 60, tcpKeepAliveInterval: 60 };
+const clientLocalAddress = staticConfig.client.localAddress;
+const clientLocalPort = staticConfig.client.localPort;
+const clientRemotePort = staticConfig.client.remotePort;
 
 function configureHostnameRecovery(inbound: V2RayInbound) {
   inbound.sniffing = {
@@ -165,7 +163,7 @@ function connectionOptions(serverConfig: V2RayConfig, protocol: string, host: st
   return {
     inbound,
     address: host,
-    port: 443,
+    port: clientRemotePort,
     tag: `${protocol}-ws`,
     streamSettings: {
       network: TRANSPORT.WS,
@@ -225,8 +223,8 @@ export function createClientConfigs(serverConfig: V2RayConfig, host: string): Re
       const config: V2RayConfig = {
         inbounds: [
           {
-            listen: '127.0.0.1',
-            port: 10808,
+            listen: clientLocalAddress,
+            port: clientLocalPort,
             protocol: 'socks',
             settings: { udp: true },
           },
@@ -296,7 +294,7 @@ function grpcProfile(connection: ConnectionIdentity, protocol: string, host: str
             },
     },
     address: host,
-    port: 443,
+    port: clientRemotePort,
     tag,
     client: protocol === PROTOCOL.SHADOWSOCKS ? 'v2rayng' : '',
     streamSettings: {
@@ -318,8 +316,8 @@ function grpcProfile(connection: ConnectionIdentity, protocol: string, host: str
     config: {
       inbounds: [
         {
-          listen: '127.0.0.1',
-          port: 10808,
+          listen: clientLocalAddress,
+          port: clientLocalPort,
           protocol: 'socks',
           settings: { udp: true },
           sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },
@@ -342,7 +340,7 @@ function grpcProfile(connection: ConnectionIdentity, protocol: string, host: str
   };
 }
 
-const httpUpgradeAlpn = 'http/1.1';
+const httpUpgradeAlpn = staticConfig.streaming.httpUpgradeAlpn;
 
 export function createHttpUpgradeProfiles(
   connection: ConnectionIdentity,
@@ -426,7 +424,7 @@ export function createXhttpProfiles(connection: ConnectionIdentity, host: string
           if (protocol === PROTOCOL.SHADOWSOCKS) {
             link = nativeShadowsocksLink(options, host, path, mode);
           } else {
-            const url = new URL(`${protocol}://${connection.credential}@${host}:443`);
+            const url = new URL(`${protocol}://${connection.credential}@${host}:${clientRemotePort}`);
             url.hash = tag;
             url.search = new URLSearchParams({
               type: TRANSPORT.XHTTP,
@@ -517,7 +515,7 @@ function streamingClientOptions(
             },
     },
     address: host,
-    port: 443,
+    port: clientRemotePort,
     tag,
     streamSettings: {
       ...transportSettings,
@@ -531,8 +529,8 @@ function streamingClientConfig(options: V2RayClientOptions): V2RayConfig {
   return {
     inbounds: [
       {
-        listen: '127.0.0.1',
-        port: 10808,
+        listen: clientLocalAddress,
+        port: clientLocalPort,
         protocol: 'socks',
         settings: { udp: true },
         sniffing: { enabled: true, destOverride: ['http', 'tls'], metadataOnly: false },

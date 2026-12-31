@@ -211,6 +211,7 @@ categories:
     keywords:
       - analytics
       - telemetry
+      - cloudflareinsights
       - sentry
       - datadog
       - segment
@@ -233,6 +234,7 @@ categories:
       - exp-tas
     domains:
       - google-analytics.com
+      - cloudflareinsights.com
       - sentry.io
       - datadoghq.com
       - segment.io
@@ -330,30 +332,25 @@ categories:
       - ghcr.io
       - revenuecat.com
       - wshareit.com
-  - name: cdn and infrastructure
+  - name: content delivery networks (cdn)
     keywords:
       - cloudflare
-      - cloudflareinsights
-      - cloudflare-dns
-      - cloudflare-ech
       - cloudfront
       - akamai
       - akamaihd
       - fastly
       - fastly-edge
       - gstatic
+      - googleusercontent
       - edgesuite
-      - awsglobalaccelerator
       - edgecast
       - stackpath
-      - dns
-      - quad9
-      - ntp
+      - jsdelivr
+      - unpkg
+      - ampproject
+      - cdnjs
     domains:
       - cloudflare.com
-      - cloudflareinsights.com
-      - cloudflare-dns.com
-      - cloudflare-ech.com
       - cloudfront.net
       - akamai.net
       - akamaihd.net
@@ -364,16 +361,34 @@ categories:
       - edgecast.com
       - stackpathcdn.com
       - edgesuite.net
-      - awsglobalaccelerator.com
       - jsdelivr.net
       - unpkg.com
+      - ampproject.net
+  - name: dns and network tools
+    keywords:
+      - cloudflare-dns
+      - cloudflare-ech
+      - dns.google
+      - quad9
+      - one.one.one.one
+      - ntp
+      - ip.sb
+      - ip-api
+      - awsglobalaccelerator
+      - connectivitycheck
+      - dns
+    domains:
+      - cloudflare-dns.com
+      - cloudflare-ech.com
+      - dns.google
+      - dns.google.com
       - quad9.net
+      - one.one.one.one
       - ntp.org
       - ip.sb
       - ip-api.com
-      - dns.google
-      - one.one.one.one
-      - ampproject.net
+      - awsglobalaccelerator.com
+      - connectivitycheck.gstatic.com
   - name: cloud services
     keywords:
       - amazonaws
