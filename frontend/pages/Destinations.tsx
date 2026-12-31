@@ -7,6 +7,7 @@ import { Table } from '../components';
 const OTHER_CATEGORY = 'other';
 const OTHER_COLOR = '#868e96';
 const TOP_CATEGORY_LIMIT = 4;
+const MATRIX_ROW_LIMIT = 8;
 
 // Fixed, visually distinct colours per category so a category keeps the same colour in every subscription.
 const CATEGORY_COLORS: Record<string, string> = {
@@ -109,7 +110,7 @@ function sortSummaries(summaries: DestinationSummary[], sort: SortMode): Destina
   );
 }
 
-function combinedTopCategories(summaries: DestinationSummary[]): DestinationCategory[] {
+function combinedCategories(summaries: DestinationSummary[]): DestinationCategory[] {
   const totals = new Map<string, DestinationCategory>();
   for (const summary of summaries) {
     for (const category of summary.categories ?? []) {
@@ -120,13 +121,14 @@ function combinedTopCategories(summaries: DestinationSummary[]): DestinationCate
   }
   const all = Array.from(totals.values());
   const totalCount = lodash.sumBy(all, 'count');
-  return lodash
-    .orderBy(all, ['count', 'name'], ['desc', 'asc'])
-    .slice(0, 4)
-    .map((category) => ({
-      ...category,
-      percentage: totalCount ? Math.round((category.count * 100) / totalCount) : 0,
-    }));
+  return lodash.orderBy(all, ['count', 'name'], ['desc', 'asc']).map((category) => ({
+    ...category,
+    percentage: totalCount ? Math.round((category.count * 100) / totalCount) : 0,
+  }));
+}
+
+function combinedTopCategories(summaries: DestinationSummary[]): DestinationCategory[] {
+  return combinedCategories(summaries).slice(0, TOP_CATEGORY_LIMIT);
 }
 
 function CategorySwatch({ name }: { name: string }) {
@@ -189,6 +191,104 @@ function CategoryBarList({ summary }: { summary: DestinationSummary }) {
   );
 }
 
+function MatrixPercentage({ category }: { category: DestinationCategory }) {
+  return (
+    <div class="d-inline-block text-end" style={{ minWidth: '4.5rem' }}>
+      <span class="font-monospace small">{category.percentage}%</span>
+      <div class="progress mt-1" role="presentation" style={{ height: '0.3rem' }}>
+        <div
+          class="progress-bar"
+          role="progressbar"
+          aria-label={`${categoryLabel(category.name)}: ${category.percentage}%`}
+          aria-valuenow={category.percentage}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          style={{ width: `${Math.max(category.percentage, 1)}%`, backgroundColor: categoryColor(category.name) }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CategoryMatrix({ summaries, sort }: { summaries: DestinationSummary[]; sort: SortMode }) {
+  const [showAll, setShowAll] = useState(false);
+  const columns = sortSummaries(summaries, sort);
+  const overall = combinedCategories(summaries);
+  const rows = showAll ? overall : overall.slice(0, MATRIX_ROW_LIMIT);
+  const perColumn = lodash.map(
+    columns,
+    (summary) =>
+      new Map<string, DestinationCategory>(
+        lodash.map(summary.categories ?? [], (category) => [category.name, category]),
+      ),
+  );
+  return (
+    <div class="card shadow-sm mb-3">
+      <div class="card-body">
+        <h3 class="h6 mb-1">Compare across subscriptions</h3>
+        <p class="small text-body-secondary mb-3">
+          Each column is that subscription&apos;s own share of domains in a category, so reading a row across shows who
+          leans on it. The last column combines all subscriptions.
+        </p>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0" aria-label="Category share by subscription">
+            <thead>
+              <tr>
+                <th scope="col">Category</th>
+                {lodash.map(columns, (summary) => (
+                  <th scope="col" class="text-end text-break" key={summary.subscriptionId}>
+                    {summary.subscriptionName}
+                  </th>
+                ))}
+                <th scope="col" class="text-end text-nowrap">
+                  All
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lodash.map(rows, (category) => (
+                <tr key={category.name}>
+                  <th scope="row" class="fw-normal text-break">
+                    <CategorySwatch name={category.name} />
+                    {categoryLabel(category.name)}
+                  </th>
+                  {lodash.map(columns, (summary, index) => {
+                    const match = perColumn[index].get(category.name);
+                    return (
+                      <td class="text-end" key={summary.subscriptionId}>
+                        {match ? (
+                          <MatrixPercentage category={match} />
+                        ) : (
+                          <span class="text-body-tertiary" aria-label="None">
+                            –
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td class="text-end">
+                    <MatrixPercentage category={category} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {overall.length > MATRIX_ROW_LIMIT && (
+          <button
+            type="button"
+            class="btn btn-sm btn-link px-0 mt-2"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? `Show top ${MATRIX_ROW_LIMIT} categories` : `Show all ${overall.length} categories`}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; sort: SortMode }) {
   const ordered = sortSummaries(summaries, sort);
   const overall = combinedTopCategories(summaries);
@@ -211,6 +311,7 @@ function CategoryUsage({ summaries, sort }: { summaries: DestinationSummary[]; s
           ))}
         </div>
       )}
+      {overall.length > 0 && <CategoryMatrix summaries={summaries} sort={sort} />}
       <div class="card shadow-sm">
         <ul class="list-group list-group-flush">
           {lodash.map(ordered, (summary) => {
@@ -445,8 +546,8 @@ function DestinationList() {
                   <p class="small text-body-secondary mb-0">
                     Category mix of each subscription&apos;s unique domains
                     {retentionHours !== null ? ` in the last ${retentionHours} hours` : ''}, largest category first.
-                    Shows the top 4 categories; expand a subscription to see all. This describes domain patterns, not
-                    exact usage or intent.
+                    Shows the top 4 categories; expand a subscription to see all. Use the comparison table to line
+                    subscriptions up by category. This describes domain patterns, not exact usage or intent.
                   </p>
                 </div>
                 <div class="d-flex align-items-center gap-2">
