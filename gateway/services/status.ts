@@ -14,7 +14,11 @@ import {
   IpDetails,
   createConnectionService,
 } from './index.ts';
-import { createResourceMeter, gatewayEvents, protocols } from './index.ts';
+import { createResourceMeter, gatewayEvents } from './index.ts';
+// Imported from ./generator.ts rather than the ./index.ts barrel: the barrel is
+// also this module's parent, and generator.ts awaits the static config, so
+// going through the barrel evaluates this module before `protocols` exists.
+import { protocols } from './generator.ts';
 import type { PublicUser, ResourceSample } from '../database';
 
 type V2RayMemory = { sampledAt: string | null; allocBytes: number | null; sysBytes: number | null };
