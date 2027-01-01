@@ -119,6 +119,19 @@ function formatLogFields(log: Record<string, unknown>, messageKey: string) {
   );
   const parts: string[] = [];
   const errors: string[] = [];
+  function appendNested(prefix: string, value: Record<string, unknown>) {
+    for (const [childKey, childValue] of lodash.toPairs(value)) {
+      if (childValue === undefined) continue;
+      const nextPrefix = `${prefix}.${displayKey(childKey)}`;
+      if (lodash.isPlainObject(childValue)) {
+        appendNested(nextPrefix, childValue as Record<string, unknown>);
+      } else if (isErrorLike(childValue)) {
+        errors.push(...formatError(childValue));
+      } else {
+        parts.push(`${nextPrefix}=${fieldValue(childKey, childValue)}`);
+      }
+    }
+  }
   for (const [key, value] of ordered) {
     if (value !== undefined) {
       if (isErrorLike(value)) {
@@ -131,13 +144,7 @@ function formatLogFields(log: Record<string, unknown>, messageKey: string) {
         } else if (key === 'firstObservedClose' && typeof nested.side === 'string' && typeof nested.event === 'string') {
           parts.push(`firstClose=${formatLogText(nested.side)}:${formatLogText(nested.event)}`);
         } else {
-          for (const [childKey, childValue] of lodash.toPairs(nested)) {
-            if (childValue !== undefined) {
-              parts.push(
-                `${formatLogText(displayKey(key))}.${formatLogText(displayKey(childKey))}=${fieldValue(childKey, childValue)}`,
-              );
-            }
-          }
+          appendNested(formatLogText(displayKey(key)), nested);
         }
       } else {
         parts.push(`${formatLogText(displayKey(key))}=${fieldValue(key, value)}`);
