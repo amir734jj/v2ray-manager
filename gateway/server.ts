@@ -1,4 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
+import { memoryUsage } from 'node:process';
 import type { Http2Server } from 'node:http2';
 import lodash from 'lodash';
 import { createGatewayApp } from './index.ts';
@@ -113,6 +114,32 @@ try {
 if (!proxyDiscovery || !gatewayProxy || !tunnels) throw new Error('Gateway failed to start');
 const proxy = gatewayProxy;
 const connectionService = tunnels;
+let previousRssBytes: number | null = null;
+let memoryDiagnosticsTimer: ReturnType<typeof setInterval> | undefined;
+
+function logMemoryDiagnostics() {
+  const memory = memoryUsage();
+  const rssGrowthBytes = previousRssBytes === null ? 0 : memory.rss - previousRssBytes;
+  previousRssBytes = memory.rss;
+  logger.info(
+    {
+      memory: {
+        rssBytes: memory.rss,
+        rssGrowthBytes,
+        heapUsedBytes: memory.heapUsed,
+        heapTotalBytes: memory.heapTotal,
+        externalBytes: memory.external,
+        arrayBuffersBytes: memory.arrayBuffers,
+      },
+      transport: proxy.transportSnapshot(),
+    },
+    'Gateway memory and transport diagnostics',
+  );
+}
+
+memoryDiagnosticsTimer = setInterval(logMemoryDiagnostics, 60_000);
+memoryDiagnosticsTimer.unref();
+logMemoryDiagnostics();
 
 const app = createGatewayApp({
   logger,
@@ -122,7 +149,10 @@ const app = createGatewayApp({
   ipDetails,
   secureCookies,
   blocklist: proxy.blocklist,
-  diagnostics: proxy.diagnosticsSnapshot,
+  diagnostics: () => ({
+    ...proxy.diagnosticsSnapshot(),
+    transportMemory: proxy.transportSnapshot(),
+  }),
 });
 const server = createServer(proxy.createHandler(app, { tunnels: connectionService }));
 listeners.push(server);
@@ -135,7 +165,10 @@ attachRealtime(server, {
   secureCookies,
   logger,
   ipDetails,
-  diagnostics: proxy.diagnosticsSnapshot,
+  diagnostics: () => ({
+    ...proxy.diagnosticsSnapshot(),
+    transportMemory: proxy.transportSnapshot(),
+  }),
 });
 
 function serverError(error: Error) {
@@ -181,6 +214,10 @@ server.listen(listenPort, '0.0.0.0', () => {
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  if (memoryDiagnosticsTimer) {
+    clearInterval(memoryDiagnosticsTimer);
+    memoryDiagnosticsTimer = undefined;
+  }
   proxyDiscovery?.close();
   gatewayProxy?.stop();
   await Promise.all(

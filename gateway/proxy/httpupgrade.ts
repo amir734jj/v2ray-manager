@@ -181,6 +181,9 @@ export function createHttpUpgradeGateway({
 
   return {
     server,
+    stats() {
+      return { sockets: active.size };
+    },
     stop() {
       for (const socket of active) socket.destroy();
     },

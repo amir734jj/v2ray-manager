@@ -253,6 +253,9 @@ export function createGrpcGateway({
   });
   return {
     server,
+    stats() {
+      return { sessions: sessions.size };
+    },
     stop() {
       for (const session of sessions) session.destroy();
     },

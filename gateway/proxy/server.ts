@@ -106,6 +106,13 @@ export function createGatewayProxy({
 
   return {
     diagnosticsSnapshot: diagnostics.snapshot,
+    transportSnapshot: () => ({
+      trackedSockets: sockets.size,
+      tunnelGroups: tunnelSockets.size,
+      grpc: grpcGateway?.stats() ?? { sessions: 0 },
+      httpUpgrade: httpUpgradeGateway?.stats() ?? { sockets: 0 },
+      xhttp: xhttpGateway?.stats() ?? { sessions: 0, packets: 0, bufferedBytes: 0 },
+    }),
     disconnectTunnel: (id: string, reason?: string, transport?: string, protocol?: string) =>
       disconnectTunnelSockets(tunnelSockets, id, reason, transport, protocol),
     listTunnelIps: (id: string): string[] => lodash.sortBy([...activeTunnelIps(tunnelSockets, id)]),

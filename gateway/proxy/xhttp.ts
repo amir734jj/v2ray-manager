@@ -215,6 +215,15 @@ export function createXhttpGateway({
   });
   return {
     server,
+    stats() {
+      const splitStats = split.stats();
+      return {
+        http2Sessions: sessions.size,
+        sessions: splitStats.sessions,
+        packets: splitStats.packets,
+        bufferedBytes: splitStats.bufferedBytes,
+      };
+    },
     stop() {
       split.stop();
       for (const session of sessions) session.destroy();

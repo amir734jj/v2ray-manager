@@ -485,6 +485,8 @@ function StatusContent({ user, subscriptionResource = null }) {
                 ['Resident memory (RSS)', prettyBytes(status.resources.memory.rssBytes, { binary: true })],
                 ['JavaScript heap used', prettyBytes(status.resources.memory.heapUsedBytes, { binary: true })],
                 ['JavaScript heap allocated', prettyBytes(status.resources.memory.heapTotalBytes, { binary: true })],
+                ['Native/external memory', prettyBytes(status.resources.memory.externalBytes, { binary: true })],
+                ['Array buffers', prettyBytes(status.resources.memory.arrayBuffersBytes, { binary: true })],
               ],
               ([label, value]) => (
                 <StatCard key={label} label={label} className="col-12 col-sm-6 col-lg-3">
@@ -493,6 +495,33 @@ function StatusContent({ user, subscriptionResource = null }) {
               ),
             )}
           </section>
+          {showDiagnostics && status.diagnostics?.transportMemory && (
+            <>
+              <h3 class="h5 mt-4">Transport memory diagnostics</h3>
+              <section class="row g-3 mb-4" aria-label="Transport memory diagnostics">
+                {lodash.map(
+                  [
+                    ['Tracked sockets', status.diagnostics.transportMemory.trackedSockets?.toLocaleString()],
+                    ['Subscription tunnel groups', status.diagnostics.transportMemory.tunnelGroups?.toLocaleString()],
+                    ['gRPC sessions', status.diagnostics.transportMemory.grpc?.sessions?.toLocaleString()],
+                    ['HTTPUpgrade sockets', status.diagnostics.transportMemory.httpUpgrade?.sockets?.toLocaleString()],
+                    ['XHTTP HTTP/2 sessions', status.diagnostics.transportMemory.xhttp?.http2Sessions?.toLocaleString()],
+                    ['XHTTP sessions', status.diagnostics.transportMemory.xhttp?.sessions?.toLocaleString()],
+                    ['XHTTP packets', status.diagnostics.transportMemory.xhttp?.packets?.toLocaleString()],
+                    [
+                      'XHTTP buffered',
+                      prettyBytes(status.diagnostics.transportMemory.xhttp?.bufferedBytes ?? 0, { binary: true }),
+                    ],
+                  ],
+                  ([label, value]) => (
+                    <StatCard key={label} label={label} className="col-12 col-sm-6 col-lg-3">
+                      <span class="font-monospace">{value ?? '0'}</span>
+                    </StatCard>
+                  ),
+                )}
+              </section>
+            </>
+          )}
           <h2 class="h4 mt-4">V2Ray process memory</h2>
           <p class="text-body-secondary">
             Reported by V2Ray&apos;s StatsService every 5 seconds. Heap used is Go heap in use; runtime memory is memory

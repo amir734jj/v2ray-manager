@@ -195,6 +195,15 @@ export function createXhttpSessions(respond: XhttpSessionsRespond) {
 
   return {
     open,
+    stats() {
+      let packets = 0;
+      for (const session of sessions.values()) packets += session.packets.size;
+      return {
+        sessions: sessions.size,
+        packets,
+        bufferedBytes,
+      };
+    },
     start(key: string) {
       const session = sessions.get(key);
       if (session) pump(session);
