@@ -13,7 +13,6 @@ import type {
   DestinationObservation,
   DestinationSearchOptions,
   DestinationSearchResult,
-  DestinationSummaries,
   InitialState,
   ResourceHistoryResult,
   ResourceSample,
@@ -30,7 +29,11 @@ type RemoteApi = Comlink.Remote<BackgroundWorkerApi>;
 type BackgroundWorkerClientEvent =
   | { type: 'sample'; result: TrafficSnapshot; sampledAt: string }
   | { type: 'failure'; error: Error; overflow?: boolean };
-type WorkerContext = { remote: RemoteApi; failure: Promise<never> };
+type WorkerContext = {
+  remote: RemoteApi;
+  pending: Set<(error: Error) => void>;
+  failure: Error | null;
+};
 
 function restoreError(details: SerializedError) {
   const error = new Error(details.message);
@@ -41,6 +44,20 @@ function restoreError(details: SerializedError) {
 function unwrap<T>(result: WorkerResult<T>): T {
   if (result?.ok) return result.value;
   throw restoreError(result?.error ?? { message: 'Background worker request failed' });
+}
+
+async function request<T>(context: WorkerContext, call: (remote: RemoteApi) => Promise<T>): Promise<T> {
+  if (context.failure) throw context.failure;
+  let rejectRequest: ((error: Error) => void) | undefined;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      rejectRequest = reject;
+      context.pending.add(reject);
+      call(context.remote).then(resolve, reject);
+    });
+  } finally {
+    if (rejectRequest) context.pending.delete(rejectRequest);
+  }
 }
 
 export async function createBackgroundWorker(path: string) {
@@ -88,28 +105,30 @@ export async function createBackgroundWorker(path: string) {
     if (ready) return ready;
     const instance = new Worker(new URL('./background-worker.ts', import.meta.url), { workerData: { path } });
     worker = instance;
-    let rejectFailure!: (error: Error) => void;
-    const failure = new Promise<never>((_, reject) => {
-      rejectFailure = reject;
-    });
-    failure.catch(() => {});
-    const context: WorkerContext = { remote: Comlink.wrap<BackgroundWorkerApi>(nodeEndpoint(instance)), failure };
+    const context: WorkerContext = {
+      remote: Comlink.wrap<BackgroundWorkerApi>(nodeEndpoint(instance)),
+      pending: new Set(),
+      failure: null,
+    };
     active = context;
-    const fail = (error: Error) => {
-      if (worker !== instance) return;
-      rejectFailure(error);
+    const fail = (reason: unknown) => {
+      if (context.failure) return;
+      const error = lodash.isError(reason) ? reason : new Error(String(reason));
+      context.failure = error;
+      for (const reject of context.pending) reject(error);
+      context.pending.clear();
       failed(instance, error);
     };
     instance.on('error', fail);
     instance.on('exit', (code) => fail(new Error(`Background worker exited with code ${code}`)));
     ready = (async () => {
       try {
-        const initial = await Promise.race([context.remote.init(), failure]);
+        const initial = await request(context, (remote) => remote.init());
         applyInitial(unwrap(initial));
-        await Promise.race([context.remote.subscribe(Comlink.proxy(handleEvent)), failure]);
+        await request(context, (remote) => remote.subscribe(Comlink.proxy(handleEvent)));
         return context;
       } catch (error) {
-        fail(lodash.isError(error) ? error : new Error(String(error)));
+        fail(error);
         instance.terminate().catch(() => {});
         throw error;
       }
@@ -120,7 +139,7 @@ export async function createBackgroundWorker(path: string) {
   async function invoke<T>(call: (remote: RemoteApi) => Promise<WorkerResult<T>>): Promise<T> {
     if (closed) throw new Error('Background worker is closed');
     const context = await start();
-    const result = await Promise.race([call(context.remote), context.failure]);
+    const result = await request(context, call);
     return unwrap(result);
   }
 
@@ -138,7 +157,7 @@ export async function createBackgroundWorker(path: string) {
         if (closed) throw new Error('Background worker is closed');
         const pairs: TrafficCounterEntries = [...counters];
         void start()
-          .then((context) => Promise.race([context.remote.enqueue(sample, pairs, ids), context.failure]))
+          .then((context) => request(context, (remote) => remote.enqueue(sample, pairs, ids)))
           .catch((error) => notify({ type: MESSAGE.FAILURE, error }));
       },
       async record(
@@ -189,12 +208,6 @@ export async function createBackgroundWorker(path: string) {
         return invoke((remote) => remote.removeDestinations(id));
       },
     },
-    async classify(
-      groups: [string, { domain?: string }[]][],
-      hours: number,
-    ): Promise<Map<string, DestinationSummaries[string]>> {
-      return new Map(Object.entries(await invoke((remote) => remote.summarize(groups, hours))));
-    },
     formatConnectionSnapshot: (snapshot: ConnectionSnapshotPayload): Promise<string> =>
       invoke((remote) => remote.formatConnectionSnapshot(snapshot)),
     recordResourceSample: (sample: ResourceSample): Promise<void> =>
@@ -211,7 +224,7 @@ export async function createBackgroundWorker(path: string) {
       active = null;
       if (!instance || !context) return;
       try {
-        unwrap(await Promise.race([context.remote.close(), context.failure]));
+        unwrap(await request(context, (remote) => remote.close()));
       } finally {
         await instance.terminate();
       }

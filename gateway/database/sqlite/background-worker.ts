@@ -14,7 +14,7 @@ import {
   BACKGROUND_WORKER_MESSAGE as EVENT,
 } from './index.ts';
 
-import { createDestinationClassifier, formatConnectionSnapshot } from '../../background';
+import { formatConnectionSnapshot } from '../../background';
 
 import type {
   BackgroundWorkerApi,
@@ -30,7 +30,6 @@ type UsageStore = Awaited<ReturnType<typeof createTrafficUsage>>;
 type ActivityStore = Awaited<ReturnType<typeof createSubscriptionActivity>>;
 type DestinationsStore = Awaited<ReturnType<typeof createDestinations>>;
 type ResourceSamplesStore = Awaited<ReturnType<typeof createResourceSamples>>;
-type Classifier = Awaited<ReturnType<typeof createDestinationClassifier>>;
 
 type PendingSample = { kind: 'sample'; sample: TrafficSample; counters: TrafficCounterEntries; ids: string[] };
 type PendingRequest = {
@@ -51,7 +50,6 @@ let usage: UsageStore;
 let activity: ActivityStore;
 let destinations: DestinationsStore;
 let resourceSamples: ResourceSamplesStore;
-let classifier: Classifier;
 let initialized = false;
 let eventCallback: ((event: BackgroundWorkerEvent) => void) | null = null;
 let draining = false;
@@ -179,7 +177,6 @@ async function initialize(): Promise<InitialState> {
     usage = await createTrafficUsage(database);
     activity = await createSubscriptionActivity(database);
     destinations = await createDestinations(database);
-    classifier = await createDestinationClassifier();
     initialized = true;
   }
   return {
@@ -228,7 +225,6 @@ const api: BackgroundWorkerApi = {
       await destinations.setRetentionHours(hours);
       return destinations.getRetentionHours();
     }),
-  summarize: (groups, retentionHours) => reply(() => classifier.summarize(groups, retentionHours)),
   formatConnectionSnapshot: (snapshot) => reply(() => formatConnectionSnapshot(snapshot)),
   close: () =>
     enqueueRequest(async () => {

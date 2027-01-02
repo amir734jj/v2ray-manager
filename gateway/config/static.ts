@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { PROTOCOL } from '../shared/constants.ts';
+import { PROTOCOL } from '../shared';
 
 const portSchema = z.number().int().min(1).max(65535);
 const portRangeSchema = z

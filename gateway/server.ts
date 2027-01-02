@@ -24,6 +24,7 @@ import {
   protocolPorts,
 } from './services';
 import { createV2rayApi } from './v2ray-api';
+import { createDestinationClassifierWorker } from './background';
 
 const logger = createGatewayLogger();
 const ipDetails = createIpDetails({ logger, onChange: () => gatewayEvents.emit(GATEWAY_EVENT.STATUS) });
@@ -64,7 +65,8 @@ try {
   throw error;
 }
 startResourceRecording(resourceHistory, logger);
-const destinationSummary = createDestinationSummary({ logger, classify: resourceHistory.classify });
+const destinationClassifier = createDestinationClassifierWorker();
+const destinationSummary = createDestinationSummary({ logger, classify: destinationClassifier.summarize });
 let shuttingDown = false;
 let proxyDiscovery: Awaited<ReturnType<typeof discoverTrustedProxies>> | undefined;
 let gatewayProxy: GatewayProxy | undefined;
@@ -243,6 +245,7 @@ async function shutdown() {
     logger.error({ err: error }, 'Tunnel management shutdown error');
     process.exitCode = 1;
   }
+  await destinationClassifier.close().catch(() => {});
   try {
     await resourceHistory.close();
   } catch (historyError) {

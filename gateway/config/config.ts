@@ -1,4 +1,6 @@
 import lodash from 'lodash';
+// Imported directly: the ./index.ts barrel is this module's parent, and this module reads
+// `staticConfig` at load time, before the barrel has evaluated static.ts.
 import { staticConfig } from './static.ts';
 
 const gatewayPortDefaults = staticConfig.gateway.ports;

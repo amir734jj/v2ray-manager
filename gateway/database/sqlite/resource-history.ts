@@ -7,7 +7,6 @@ export async function createResourceHistory(path: string) {
     trafficUsage: worker.trafficUsage,
     subscriptionActivity: worker.subscriptionActivity,
     destinations: worker.destinations,
-    classify: worker.classify,
     record: (sample: ResourceSample) => worker.recordResourceSample(sample),
     read: (range: string) => worker.readResourceHistory(range),
     formatConnectionSnapshot: (snapshot: ConnectionSnapshotPayload) => worker.formatConnectionSnapshot(snapshot),

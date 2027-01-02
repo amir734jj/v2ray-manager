@@ -219,12 +219,6 @@ export function createConnectionService({
   const transportShadowsocksPrepared = new Set<ExtraTransport>();
   const queue = new PQueue({ concurrency: 1 });
   let stopping = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let statsTimer: ReturnType<typeof setTimeout> | undefined;
-  let activityTimer: ReturnType<typeof setTimeout> | undefined;
-  let destinationTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingActivity: Promise<unknown> | null = null;
-  let pendingDestinations: Promise<unknown> | null = null;
   const statsQueue = new PQueue({ concurrency: 1 });
   let reconciliationError: string | null = null;
   let activityError: string | null = null;
@@ -550,8 +544,7 @@ export function createConnectionService({
     onChange();
   }
 
-  async function scheduleReconciliation(): Promise<void> {
-    if (stopping) return;
+  async function reconcileSubscriptions(): Promise<void> {
     try {
       await exclusive(reconcile);
     } catch (error) {
@@ -559,11 +552,6 @@ export function createConnectionService({
       reconciliationError = 'Tunnel reconciliation failed; check gateway logs.';
       logger.error({ err: error }, 'Tunnel reconciliation failed');
       onChange();
-    } finally {
-      if (!stopping) {
-        timer = setTimeout(scheduleReconciliation, 15000);
-        timer.unref();
-      }
     }
   }
 
@@ -656,48 +644,47 @@ export function createConnectionService({
     onChange();
   }
 
-  async function scheduleStats(): Promise<void> {
-    if (stopping) return;
-    const pending = statsOperation(() => collectStats());
-    try {
-      await pending;
-    } finally {
-      if (!stopping) {
-        statsTimer = setTimeout(scheduleStats, 5000);
-        statsTimer.unref();
+  function createPoller(name: string, delayMs: number, task: () => Promise<unknown>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: Promise<unknown> | undefined;
+
+    async function run() {
+      if (stopping || timer) return;
+      if (pending) {
+        await pending;
+        return;
+      }
+      try {
+        pending = task();
+        await pending;
+      } finally {
+        pending = undefined;
+        if (!stopping) {
+          timer = setTimeout(() => {
+            timer = undefined;
+            void run().catch((error) => logger.error({ err: error, poller: name }, 'Connection poller failed'));
+          }, delayMs);
+          timer.unref();
+        }
       }
     }
+
+    return {
+      start: run,
+      stop() {
+        clearTimeout(timer);
+        timer = undefined;
+        return pending;
+      },
+    };
   }
 
-  async function scheduleActivity(): Promise<void> {
-    if (stopping) return;
-    const pending = collectActivity();
-    pendingActivity = pending;
-    try {
-      await pending;
-    } finally {
-      pendingActivity = null;
-      if (!stopping) {
-        activityTimer = setTimeout(scheduleActivity, 5000);
-        activityTimer.unref();
-      }
-    }
-  }
-
-  async function scheduleDestinations(): Promise<void> {
-    if (stopping) return;
-    const pending = destinationMonitor.flush();
-    pendingDestinations = pending;
-    try {
-      await pending;
-    } finally {
-      pendingDestinations = null;
-      if (!stopping) {
-        destinationTimer = setTimeout(scheduleDestinations, 5000);
-        destinationTimer.unref();
-      }
-    }
-  }
+  const pollers = [
+    createPoller('reconciliation', 15_000, reconcileSubscriptions),
+    createPoller('traffic stats', 5_000, () => statsOperation(() => collectStats())),
+    createPoller('activity', 5_000, collectActivity),
+    createPoller('destinations', 5_000, () => destinationMonitor.flush()),
+  ];
 
   function bodyField(body: unknown, field: string): unknown {
     if (!lodash.isObject(body)) return undefined;
@@ -710,22 +697,14 @@ export function createConnectionService({
       coreCounters = saved.counters;
       coreStats = { ...coreStats, sampledAt: saved.sampledAt, uptimeSeconds: saved.uptimeSeconds };
       destinationMonitor.start();
-      await Promise.all([scheduleReconciliation(), scheduleStats(), scheduleActivity(), scheduleDestinations()]);
+      await Promise.all(pollers.map((poller) => poller.start()));
     },
     async close(): Promise<void> {
       stopping = true;
       clearAuthorizations();
-      clearTimeout(timer);
-      clearTimeout(statsTimer);
-      clearTimeout(activityTimer);
-      clearTimeout(destinationTimer);
+      const pendingPolls = pollers.map((poller) => poller.stop());
       destinationMonitor.stop();
-      await Promise.all([
-        queue.onIdle(),
-        statsQueue.onIdle(),
-        pendingActivity ?? Promise.resolve(),
-        pendingDestinations ?? Promise.resolve(),
-      ]);
+      await Promise.all([queue.onIdle(), statsQueue.onIdle(), ...pendingPolls]);
       await destinationMonitor.flush();
       await collectActivity();
       destinationSummary.close();

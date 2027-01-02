@@ -186,10 +186,6 @@ export type BackgroundWorkerApi = {
   searchDestinations(options: DestinationSearchOptions): Promise<WorkerResult<DestinationSearchResult>>;
   removeDestinations(subscriptionId: string): Promise<WorkerResult<void>>;
   setDestinationsRetention(hours: number): Promise<WorkerResult<number>>;
-  summarize(
-    groups: [string, { domain?: string }[]][],
-    retentionHours: number,
-  ): Promise<WorkerResult<DestinationSummaries>>;
   formatConnectionSnapshot(snapshot: ConnectionSnapshotPayload): Promise<WorkerResult<string>>;
   close(): Promise<WorkerResult<void>>;
 };
