@@ -31,6 +31,8 @@ services:
     depends_on:
       v2ray:
         condition: service_healthy
+      subscription-tester:
+        condition: service_healthy
     expose:
       - "${GATEWAY_PORT-53217}"
       - "${GATEWAY_GRPC_PORT-53222}"
@@ -79,22 +81,6 @@ services:
       retries: 3
       start_period: 10s
 
-  # One-off subscription tester; only runs when invoked explicitly:
-  #   docker compose run --rm client-test -u admin -p secret -s "My subscription"
-  client-test:
-    build:
-      context: .
-      dockerfile: client-test/Dockerfile
-    profiles: ["client-test"]
-    environment:
-      - GATEWAY_URL=${GATEWAY_URL-http://gateway:53217}
-      - GATEWAY_USERNAME=${GATEWAY_USERNAME:-}
-      - GATEWAY_PASSWORD=${GATEWAY_PASSWORD:-}
-      - SUBSCRIPTION=${SUBSCRIPTION:-}
-      - TEST_TARGET=${TEST_TARGET:-https://www.gstatic.com/generate_204}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
   subscription-tester:
     build:
       context: .
@@ -106,6 +92,12 @@ services:
       - TEST_TARGET=${TEST_TARGET:-https://www.gstatic.com/generate_204}
     volumes:
       - subscription-tester-socket:/run/subscription-tester
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/subscription-tester/test.sock"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 
 volumes:
   gateway-metrics:
